@@ -33,8 +33,8 @@ import { spotTypeMenuOptions } from '@/lib/spot-types'
 import { MAX_SPOT_DURATION, MIN_SPOT_DURATION } from '@/lib/spot-duration'
 import { RoleIcon } from '@/components/admin/show-booking-card'
 import { StartBookingCard } from './lineup-queue-dialog'
-import { SpotIconButton, SpotNumber, SubmissionsBar, SubmissionsToggle, spotCardClass } from './lineup-ui'
-import type { RequirementCompensationType, RequirementEnergy, RequirementGender, SkillLevel, SubmissionsAudience } from '@/types/database'
+import { SpotIconButton, SpotNumber, spotCardClass } from './lineup-ui'
+import type { RequirementCompensationType, RequirementEnergy, RequirementGender, SkillLevel } from '@/types/database'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -46,7 +46,6 @@ type Requirement = {
   required_gender: RequirementGender
   min_skill_level: SkillLevel | null
   duration_minutes: number | null
-  submissions_open: boolean
   compensation_type: RequirementCompensationType | null
   compensation_amount: number | null
   compensation_percent: number | null
@@ -61,7 +60,6 @@ type ReqState = {
   min_skill_level: SkillLevel
   /** Minutter som tekst, slik feltet har dem. Tomt = ikke satt. */
   duration_minutes: string
-  submissions_open: boolean
   compensation_type: RequirementCompensationType | ''
   compensation_amount: string
   compensation_percent: string
@@ -83,14 +81,6 @@ type Props = {
   showStatus: string
   showCurrency: string
   requirements: Requirement[]
-  /** Hvem som får søke på plassene showet åpner. Se migrasjon 045. */
-  submissionsAudience: SubmissionsAudience
-  /** Søknadsfristen som ISO-streng, eller null når ingen er satt. */
-  submissionsCloseAt: string | null
-  /** Antall komikere klubben har knyttet til seg — publikummet ved 'roster'. */
-  rosterSize: number
-  /** Ubehandlede søknader på showet, per lineup-plass. */
-  pendingSubmissionTotal: number
   /**
    * Taket for prosentavtalene samlet — klubbens andel av billettinntekten
    * (`clubs.artist_share_bps`, 90 % som standard). Samme grense som
@@ -117,7 +107,6 @@ const WIZARD_INITIAL: WizardState = {
   required_gender: 'any',
   min_skill_level: 'low',
   duration_minutes: '',
-  submissions_open: false,
   compensation_type: '',
   compensation_amount: '',
   compensation_percent: '',
@@ -214,7 +203,6 @@ function stateFromRequirement(requirement: Requirement): ReqState {
     required_gender: requirement.required_gender,
     min_skill_level: requirement.min_skill_level ?? 'low',
     duration_minutes: requirement.duration_minutes != null ? String(requirement.duration_minutes) : '',
-    submissions_open: requirement.submissions_open,
     compensation_type: requirement.compensation_type ?? '',
     compensation_amount: requirement.compensation_amount != null ? formatEditableNumber(requirement.compensation_amount / 100) : '',
     compensation_percent: requirement.compensation_percent != null ? formatEditableNumber(requirement.compensation_percent) : '',
@@ -232,7 +220,6 @@ function buildFormData(showId: string, reqId: string, state: ReqState): FormData
   fd.set('required_gender', state.required_gender)
   fd.set('min_skill_level', state.min_skill_level)
   fd.set('duration_minutes', state.duration_minutes)
-  fd.set('submissions_open', String(state.submissions_open))
   fd.set('compensation_type', state.compensation_type)
   fd.set('compensation_amount', state.compensation_amount)
   fd.set('compensation_percent', state.compensation_percent)
@@ -246,7 +233,6 @@ function isSameReqState(left: ReqState, right: ReqState) {
     && left.required_gender === right.required_gender
     && left.min_skill_level === right.min_skill_level
     && left.duration_minutes === right.duration_minutes
-    && left.submissions_open === right.submissions_open
     && left.compensation_type === right.compensation_type
     && left.compensation_amount === right.compensation_amount
     && left.compensation_percent === right.compensation_percent
@@ -388,10 +374,6 @@ export function RequirementsTab({
   showStatus,
   showCurrency,
   requirements,
-  submissionsAudience,
-  submissionsCloseAt,
-  rosterSize,
-  pendingSubmissionTotal,
   percentLimit,
   matchCounts,
   spotTypeNames = ARTIST_ROLE_LABEL_OPTIONS,
@@ -556,17 +538,6 @@ export function RequirementsTab({
     [orderedIds, persistReq, percentLimit]
   )
 
-  /**
-   * Bryteren skriver selv (`toggleRequirementSubmissionsAction`). Kopien her
-   * må følge etter, ellers sender neste autolagring den gamle verdien og
-   * lukker plassen igjen.
-   */
-  function syncSubmissionsOpen(id: string, open: boolean) {
-    setReqStates((prev) => (prev[id] ? { ...prev, [id]: { ...prev[id], submissions_open: open } } : prev))
-    const saved = savedStates.current[id]
-    if (saved) savedStates.current[id] = { ...saved, submissions_open: open }
-  }
-
   function updateField(id: string, field: keyof ReqState, value: string) {
     const current = reqStates[id]
     if (!current) return
@@ -670,7 +641,6 @@ export function RequirementsTab({
     fd.set('required_gender', state.required_gender)
     fd.set('min_skill_level', state.min_skill_level)
     fd.set('duration_minutes', state.duration_minutes)
-    fd.set('submissions_open', String(state.submissions_open))
     fd.set('compensation_type', state.compensation_type)
     fd.set('compensation_amount', state.compensation_amount)
     fd.set('compensation_percent', state.compensation_percent)
@@ -720,7 +690,6 @@ export function RequirementsTab({
     fd.set('quantity', '1')
     fd.set('energy_level', "any")
     fd.set('required_gender', "any")
-    fd.set('submissions_open', 'false')
     fd.set('compensation_type', "")
     fd.set('compensation_amount', "")
     fd.set('compensation_percent', "")
@@ -750,7 +719,6 @@ export function RequirementsTab({
     fd.set('required_gender', wizard.required_gender)
     fd.set('min_skill_level', wizard.min_skill_level)
     fd.set('duration_minutes', wizard.duration_minutes)
-    fd.set('submissions_open', String(wizard.submissions_open))
     fd.set('compensation_type', wizard.compensation_type)
     fd.set('compensation_amount', wizard.compensation_amount)
     fd.set('compensation_percent', wizard.compensation_percent)
@@ -797,24 +765,9 @@ export function RequirementsTab({
   if (blockingIssueCount > 0) bookingBlockers.push(`${blockingIssueCount} spot${blockingIssueCount > 1 ? 's have' : ' has'} invalid values`)
   if (totalPercent > percentLimit + 0.0001) bookingBlockers.push(`Percentage allocation is ${Math.round(totalPercent * 10) / 10}% (max ${percentLimit}%)`)
   const canStartBooking = bookingBlockers.length === 0
-  const pendingTotal = pendingSubmissionTotal
 
   return (
     <div className="max-w-4xl space-y-2.5">
-      {/* ── Submissions: hvem, og hvor lenge ──────────────────────────────
-          Én rad. Fanen ved siden av heter «Submissions» og har tellingen på
-          seg — et forklarende avsnitt her gjorde ingen jobb. */}
-      {orderedRequirements.length > 0 && (
-        <SubmissionsBar
-          showId={showId}
-          audience={submissionsAudience}
-          closeAt={submissionsCloseAt}
-          rosterSize={rosterSize}
-          pendingTotal={pendingTotal}
-          disabled={!canEdit}
-        />
-      )}
-
       {/* ── Existing requirements ─────────────────────────────────────────── */}
       {orderedRequirements.length > 0 && (
         <div className="space-y-2.5">
@@ -876,16 +829,6 @@ export function RequirementsTab({
                     </select>
                     <ChevronDown className="pointer-events-none absolute right-1 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                   </div>
-
-                  {/* Plassens tilstand hører sammen med plassens navn — ikke
-                      i et eget bånd under kriteriene. */}
-                  <SubmissionsToggle
-                    showId={showId}
-                    reqId={req.id}
-                    open={state.submissions_open}
-                    disabled={!canEdit}
-                    onChange={(open) => syncSubmissionsOpen(req.id, open)}
-                  />
 
                   {issue && <StatusPill tone={issue.tone}>{issue.message}</StatusPill>}
                   {saving && (

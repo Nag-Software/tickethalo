@@ -99,11 +99,12 @@ function initials(name: string) {
 }
 
 export function SubmissionsTab({
-  showId,
   view,
+  settings,
 }: {
-  showId: string
   view: SubmissionsView
+  /** Søknadsinnstillingene øverst — `ApplicationsCard`, tegnet av siden. */
+  settings?: React.ReactNode
 }) {
   const allItems = view.items
   const waitingCount = allItems.filter(isWaiting).length
@@ -120,28 +121,17 @@ export function SubmissionsTab({
     waitingCount > 0 ? 'waiting' : waitlistCount > 0 ? 'waitlist' : 'all',
   )
 
-  const lineupHref = `/admin-app/shows/${showId}?tab=lineup`
-
   if (allItems.length === 0) {
     return (
       <div className="space-y-3">
-      <LineupCallout
-        title={openSpots.length > 0 ? 'No applications yet' : 'No spots are open for submissions'}
-        action={
-          <Button asChild variant="outline" size="sm">
-            <Link href={lineupHref}>
-              {openSpots.length > 0 ? 'Submission settings' : 'Open a spot'}
-              <ChevronRight data-icon="inline-end" />
-            </Link>
-          </Button>
-        }
-      >
-        <p className="text-[13px] text-muted-foreground">
-          {openSpots.length > 0
-            ? 'Comedians apply for the show once. They show up here, and you pick their spot when you approve.'
-            : 'Open lineup spots for submissions and comedians can apply for the show themselves. Their applications land here.'}
-        </p>
-      </LineupCallout>
+        {settings}
+        <LineupCallout title={openSpots.length > 0 ? 'No applications yet' : 'Applications are closed'}>
+          <p className="text-[13px] text-muted-foreground">
+            {openSpots.length > 0
+              ? 'Comedians apply for the show once. They show up here, and you pick their spot when you approve.'
+              : 'Switch applications on, and comedians can apply for the show themselves. Their applications land here.'}
+          </p>
+        </LineupCallout>
       </div>
     )
   }
@@ -163,6 +153,7 @@ export function SubmissionsTab({
 
   return (
     <div className="space-y-3">
+      {settings}
       {/* ── Oppsummering og filter ─────────────────────────────── */}
       <div className={cn(spotCardClass, 'flex flex-wrap items-center gap-x-3 gap-y-2 py-2 pl-4 pr-3')}>
         <Inbox className="size-[18px] shrink-0 text-[var(--ev-accent-fill)]" aria-hidden />
@@ -210,12 +201,6 @@ export function SubmissionsTab({
               </button>
             ))}
           </div>
-          <Link
-            href={lineupHref}
-            className="hidden text-[13px] whitespace-nowrap text-muted-foreground hover:text-foreground sm:inline"
-          >
-            Settings
-          </Link>
         </div>
       </div>
 

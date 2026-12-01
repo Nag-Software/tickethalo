@@ -348,9 +348,7 @@ export function LineupQueueDialog({ showId, open, onOpenChange, mode, canStartBo
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-semibold">{spot.roleName}</span>
                       <span className="block truncate text-[11px] text-muted-foreground">
-                        {spot.note === 'submissions_open'
-                          ? 'Open for submissions'
-                          : spot.note === 'paused'
+                        {spot.note === 'paused'
                             ? 'Paused'
                             : spot.note === 'filled'
                             ? 'Filled'
@@ -573,11 +571,7 @@ function SpotQueue({
         </p>
       </div>
 
-      {spot.note === 'submissions_open' ? (
-        <p className="rounded-xl bg-muted/40 px-3 py-3 text-sm text-muted-foreground">
-          This spot is open for submissions. Comedians apply, and no offers go out automatically.
-        </p>
-      ) : spot.note === 'paused' ? (
+      {spot.note === 'paused' ? (
         <p className="rounded-xl bg-muted/40 px-3 py-3 text-sm text-muted-foreground">
           A comedian was removed from this spot. No offers go out until you choose yourself or pick Auto-book new in the line-up.
         </p>

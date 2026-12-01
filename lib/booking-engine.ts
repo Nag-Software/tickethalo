@@ -797,7 +797,7 @@ export type LineupQueueSpot = {
    * `paused`: en komiker er tatt ut, og bookeren har ikke valgt ennå.
    */
   /** `not_started`: automatikken er ikke startet på plassen (se `unstartedSpots`). */
-  note: 'submissions_open' | 'paused' | 'filled' | 'not_started' | null
+  note: 'paused' | 'filled' | 'not_started' | null
   slotsNeeded: number
   /** Tilbud som går ut nå (bølge 1, eller neste påfyll om showet er i gang). */
   nowCount: number
@@ -923,15 +923,15 @@ export async function getLineupQueue(
       minSkillLevel: req.min_skill_level && req.min_skill_level !== 'low' ? req.min_skill_level : null,
       durationMinutes: req.duration_minutes ?? null,
       matchCount: plan.pool.filter((candidate) => isEligibleForSpot(candidate, req, new Set())).length,
-      note: req.submissions_open
-        ? 'submissions_open'
-        : req.rebook_paused_at
-          ? 'paused'
-          : entry
-            ? null
-            : req.auto_started_at || taken >= Math.max(1, req.quantity)
-              ? 'filled'
-              : 'not_started',
+      // Åpen for søknader er ingen grunn lenger (migrasjon 102): plassen
+      // fylles som de andre, med søkerne først.
+      note: req.rebook_paused_at
+        ? 'paused'
+        : entry
+          ? null
+          : req.auto_started_at || taken >= Math.max(1, req.quantity)
+            ? 'filled'
+            : 'not_started',
       slotsNeeded: entry?.slotsNeeded ?? 0,
       nowCount,
       tomorrowCount,

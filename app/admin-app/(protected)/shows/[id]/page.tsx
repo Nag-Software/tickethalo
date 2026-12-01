@@ -18,6 +18,7 @@ import { MarketingTab } from './marketing/marketing-tab'
 import { CommunicationTab } from './communication-tab'
 import { changeCount } from '@/lib/lineup-changes'
 import { SubmissionsTab } from './submissions-tab'
+import { ApplicationsCard } from './lineup-ui'
 import { loadSubmissions } from './submissions-data'
 import { isWaitlisted, showAvailability, spotAvailability } from '@/lib/open-spots'
 import { matchesHardRequirements } from '@/lib/booking-rules'
@@ -300,10 +301,11 @@ export default async function ShowDetailPage({
 
 
   const TABS: { key: ShowTab; label: string; badge?: number }[] = [
-    // Lineup før Submissions (prosjektleder, 2026-11-17).
+    // Applications før Lineup, og samme ord som komikerne ser (Tom, ClickUp
+    // 2026-12-01). Nøkkelen er fortsatt `submissions`, så lenkene virker.
     { key: 'overview', label: 'Overview' },
+    { key: 'submissions', label: 'Applications', badge: pendingSubmissionTotal || undefined },
     { key: 'lineup', label: 'Lineup', badge: (offerStats.sent || activeLineup.length) ? Math.max(offerStats.sent, activeLineup.length) : undefined },
-    { key: 'submissions', label: 'Submissions', badge: pendingSubmissionTotal || undefined },
     // Tallet er endringer lineupen ikke har fått beskjed om — se lib/lineup-changes.ts.
     { key: 'communication', label: 'Communication', badge: changeCount(show.lineup_change_notice) || undefined },
     { key: 'marketing', label: 'Marketing' },
@@ -477,15 +479,10 @@ export default async function ShowDetailPage({
                   required_gender: (r.required_gender ?? 'any') as RequirementGender,
                   min_skill_level: (r.min_skill_level ?? null) as SkillLevel | null,
                   duration_minutes: r.duration_minutes ?? null,
-                  submissions_open: Boolean(r.submissions_open),
                   compensation_type: (r.compensation_type ?? null) as RequirementCompensationType | null,
                   compensation_amount: r.compensation_amount ?? null,
                   compensation_percent: r.compensation_percent ?? null,
                 }))}
-                submissionsAudience={(show.submissions_audience ?? 'roster') as SubmissionsAudience}
-                submissionsCloseAt={show.submissions_close_at ?? null}
-                rosterSize={roster.length}
-                pendingSubmissionTotal={pendingSubmissionTotal}
                 percentLimit={percentLimit}
                 matchCounts={requirementMatchCounts}
                 spotTypeNames={spotTypeNames}
@@ -506,7 +503,6 @@ export default async function ShowDetailPage({
                   duration_minutes: r.duration_minutes ?? null,
                   rebook_paused_at: r.rebook_paused_at ?? null,
                   auto_started_at: r.auto_started_at ?? null,
-                  submissions_open: Boolean(r.submissions_open),
                   compensation_type: (r.compensation_type ?? null) as RequirementCompensationType | null,
                   compensation_amount: r.compensation_amount ?? null,
                   compensation_percent: r.compensation_percent ?? null,
@@ -535,10 +531,6 @@ export default async function ShowDetailPage({
                 skillRelaxationSuggestions={skillRelaxationSuggestions}
                 allSlotsFilled={allSlotsFilled}
                 publishReadiness={publishReadiness(show)}
-                submissionsAudience={(show.submissions_audience ?? 'roster') as SubmissionsAudience}
-                submissionsCloseAt={show.submissions_close_at ?? null}
-                rosterSize={roster.length}
-                pendingSubmissionTotal={pendingSubmissionTotal}
                 removedArtistIds={[...excludedArtistIds]}
                 percentLimit={percentLimit}
               />
@@ -548,7 +540,22 @@ export default async function ShowDetailPage({
         {tab === 'communication' && <CommunicationTab showId={show.id} />}
 
         {/* ══════════════════ SUBMISSIONS ══════════════════ */}
-        {tab === 'submissions' && submissionsView && <SubmissionsTab showId={show.id} view={submissionsView} />}
+        {tab === 'submissions' && submissionsView && (
+          <SubmissionsTab
+            view={submissionsView}
+            settings={
+              <ApplicationsCard
+                showId={show.id}
+                open={(requirements ?? []).some((r) => r.submissions_open)}
+                hasSpots={(requirements ?? []).length > 0}
+                audience={(show.submissions_audience ?? 'roster') as SubmissionsAudience}
+                closeAt={show.submissions_close_at ?? null}
+                rosterSize={roster.length}
+                disabled={show.status === 'completed' || show.status === 'cancelled'}
+              />
+            }
+          />
+        )}
 
         {/* ══════════════════ MARKETING ══════════════════ */}
         {tab === 'marketing' && <MarketingTab showId={id} />}

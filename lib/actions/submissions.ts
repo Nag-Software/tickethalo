@@ -4,22 +4,20 @@ import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { assertRequirementAccess, assertShowAccess } from '@/lib/club-auth'
 import { clubIdForShow } from '@/lib/club-artists'
-import { runAutomaticBookingForShow, sendManualBookingOffer, startAutoBooking } from '@/lib/actions/booking'
-import { runAfterResponse } from '@/lib/background'
+import { sendManualBookingOffer } from '@/lib/actions/booking'
 import { ensureClubArtistForApplicant } from '@/lib/applicant-offers'
 import type { SubmissionStatus, SubmissionsAudience } from '@/types/database'
 
 /**
- * Handlingene bak «Open for submissions».
+ * Handlingene bak søknadene (Applications-fanen).
  *
  * Ligger her og ikke i `shows/actions.ts` fordi de samme handlingene skal
- * nås fra to hold: bookerens lineup-fane, og senere søknadsfanen. Fila i
- * `app/` er allerede 1200 linjer.
+ * nås fra flere hold. Fila i `app/` er allerede 1200 linjer.
  *
  * Delingen mellom de to nivåene er den samme overalt:
  *   shows.submissions_audience    hvem som får søke — én policy per show
  *   shows.submissions_close_at    når det stenger — samme sted, samme grunn
- *   show_requirements.submissions_open  hvilke plasser som faktisk er åpne
+ *   show_requirements.submissions_open  åpent eller stengt — likt på alle plassene
  */
 
 function isAudience(value: unknown): value is SubmissionsAudience {
@@ -91,43 +89,30 @@ export async function setSubmissionsDeadlineAction(formData: FormData) {
 }
 
 /**
- * Åpner eller lukker én lineup-plass for søknader.
+ * Åpner eller lukker søknadene for hele showet (Tom, ClickUp 2026-12-01).
  *
- * Lukking rører ikke søknadene som ligger der. Bookeren skal kunne stenge
- * tilgangen og fortsatt behandle dem hen allerede har fått.
+ * Før hadde hver plass sin egen bryter. Nå er showet åpent eller stengt, og
+ * alle plassene følger med. Kolonnen bor fortsatt på plassen, fordi motoren,
+ * ventelisten og komikerportalen leser den der. Nye plasser arver showets
+ * tilstand (`addRequirementAction`).
+ *
+ * Ingen kjøring av motoren: plassene åpne for søknader fylles som de andre
+ * (migrasjon 102), så det endrer ikke hvem som får tilbud.
  */
-export async function toggleRequirementSubmissionsAction(formData: FormData) {
+export async function setShowApplicationsOpenAction(formData: FormData) {
   const showId = String(formData.get('show_id') ?? '')
-  const requirementId = String(formData.get('req_id') ?? '')
-  const open = String(formData.get('submissions_open') ?? '') === 'true'
+  const open = String(formData.get('open') ?? '') === 'true'
 
-  await assertRequirementAccess(showId, requirementId)
+  await assertShowAccess(showId)
 
   const { error } = await createAdminClient()
     .from('show_requirements')
     .update({ submissions_open: open })
-    .eq('id', requirementId)
     .eq('show_id', showId)
 
   if (error) throw new Error(error.message)
-
-  // Åpner bookeren plassen, skal motoren holde seg unna — derfor ingen
-  // kjøring her. Se `bookShow()`.
-  //
-  // Lukker hen den, er det motstatt: nå er det motoren som skal fylle
-  // plassen, og bølgen begynner å telle. Uten dette ble en plass som var
-  // åpen for søknader da bookingen startet, stående uten `auto_started_at`
-  // for alltid — motoren så den aldri igjen, og plassen kunne bare fylles
-  // for hånd.
-  if (!open) {
-    await startAutoBooking(showId, requirementId, { restart: true })
-    runAfterResponse(`submissions-closed-${requirementId}`, async () => {
-      await runAutomaticBookingForShow(showId)
-      revalidateShow(showId)
-    })
-  }
-
   revalidateShow(showId)
+  revalidatePath('/artist-app/open-spots')
 }
 
 // ─── Søknadsfanen ─────────────────────────────────────────────────────────────

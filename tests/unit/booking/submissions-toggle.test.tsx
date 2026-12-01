@@ -2,8 +2,9 @@ import { act, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 
 /**
- * ClickUp 1an2gnpzuhd: «Open for submissions» så ut til å ikke gjøre noe før
- * bookeren byttet fane, og ble skrudd av igjen ved neste autolagring.
+ * Søknadene er åpne eller stengte for hele showet (ClickUp, Tom 2026-12-01).
+ * Bryteren skal slå om med en gang (ClickUp 1an2gnpzuhd), og publikum og
+ * frist vises bare når søknadene er åpne.
  */
 
 const action = vi.hoisted(() => ({ resolve: null as null | (() => void) }))
@@ -15,31 +16,42 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/actions/submissions', () => ({
   setSubmissionsAudienceAction: vi.fn(),
   setSubmissionsDeadlineAction: vi.fn(),
-  toggleRequirementSubmissionsAction: vi.fn(() => new Promise<void>((resolve) => { action.resolve = resolve })),
+  setShowApplicationsOpenAction: vi.fn(() => new Promise<void>((resolve) => { action.resolve = resolve })),
 }))
 
-const { SubmissionsToggle } = await import('@/app/admin-app/(protected)/shows/[id]/lineup-ui')
-const { toggleRequirementSubmissionsAction } = await import('@/lib/actions/submissions')
+const { ApplicationsCard } = await import('@/app/admin-app/(protected)/shows/[id]/lineup-ui')
+const { setShowApplicationsOpenAction } = await import('@/lib/actions/submissions')
 
-describe('submissions switch', () => {
-  it('flips at once, and tells the card holding its own copy once saved', async () => {
-    const onChange = vi.fn()
-    render(<SubmissionsToggle showId="show-1" reqId="req-1" open={false} disabled={false} onChange={onChange} />)
+const props = { showId: 'show-1', audience: 'roster' as const, closeAt: null, rosterSize: 4, disabled: false }
 
-    const toggle = screen.getByRole('switch')
+describe('applications switch', () => {
+  it('opens the whole show at once, before the server answers', async () => {
+    render(<ApplicationsCard {...props} open={false} hasSpots />)
+
+    const toggle = screen.getByRole('switch', { name: 'Applications' })
     expect(toggle.getAttribute('aria-checked')).toBe('false')
-    expect(toggle.textContent).toContain('Off')
+    expect(screen.queryByText('Our comedians')).toBeNull()
 
     fireEvent.click(toggle)
 
-    // Serveren har ikke svart ennå, men bryteren står allerede på.
     expect(toggle.getAttribute('aria-checked')).toBe('true')
     expect(toggle.textContent).toContain('On')
-    const sent = vi.mocked(toggleRequirementSubmissionsAction).mock.calls[0][0] as FormData
-    expect(sent.get('submissions_open')).toBe('true')
-    expect(onChange).not.toHaveBeenCalled()
+    const sent = vi.mocked(setShowApplicationsOpenAction).mock.calls[0][0] as FormData
+    expect(sent.get('show_id')).toBe('show-1')
+    expect(sent.get('open')).toBe('true')
+    expect(sent.has('req_id')).toBe(false)
 
     await act(async () => { action.resolve?.() })
-    expect(onChange).toHaveBeenCalledWith(true)
+  })
+
+  it('shows who can apply and the deadline while open', () => {
+    render(<ApplicationsCard {...props} open hasSpots />)
+    expect(screen.getByText('Our comedians')).toBeTruthy()
+    expect(screen.getByLabelText('Application deadline')).toBeTruthy()
+  })
+
+  it('cannot be switched on before the show has spots', () => {
+    render(<ApplicationsCard {...props} open={false} hasSpots={false} />)
+    expect((screen.getByRole('switch', { name: 'Applications' }) as HTMLButtonElement).disabled).toBe(true)
   })
 })

@@ -564,7 +564,6 @@ export function planOfferWave<C extends PlanCandidate, R extends WaveRequirement
 export type UnstartedSpotInput = {
   id: string
   quantity: number
-  submissions_open: boolean
   auto_started_at: string | null
   rebook_paused_at: string | null
 }

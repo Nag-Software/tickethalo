@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import {
   setSubmissionsAudienceAction,
   setSubmissionsDeadlineAction,
-  toggleRequirementSubmissionsAction,
+  setShowApplicationsOpenAction,
 } from '@/lib/actions/submissions'
 import type { SubmissionsAudience } from '@/types/database'
 
@@ -94,124 +94,42 @@ export function LineupCallout({
   )
 }
 
-// ─── SubmissionsToggle ────────────────────────────────────────────────────────
+// ─── ApplicationsCard ─────────────────────────────────────────────────────────
 
 /**
- * Åpner eller lukker én plass for søknader.
+ * Søknadene for hele showet, øverst på Applications-fanen (Tom, ClickUp
+ * 2026-12-01): én bryter, hvem som får søke, og fristen.
  *
- * Skriver direkte i stedet for å gå gjennom autolagringen til kortet: de
- * andre feltene er tekst bookeren redigerer, dette er en bryter som skal
- * virke i det den trykkes. Lukking rører ikke søknadene som allerede ligger
- * der. Søknadene gjelder showet, ikke plassen, så tellingen står i
- * `SubmissionsBar`, ikke her.
+ * Før hadde hver plass sin bryter på Lineup-fanen, og søknadsinnstillingene
+ * sto der også. Nå bor alt som har med søknadene å gjøre, her. Bryteren
+ * åpner eller lukker alle plassene (`setShowApplicationsOpenAction`).
  *
- * Bryteren slår om med en gang (`useOptimistic`). Før ventet den på at siden
- * ble hentet på nytt, og bookerne trodde den ikke virket. Den er tegnet som en
- * bryter med «On»/«Off», så den ikke kan leses som et merke som forteller at
- * plassen allerede er åpen.
- *
- * `onChange` er for kort som holder sin egen kopi av plassen
- * (`RequirementsTab`): uten den sto kopien med den gamle verdien, og neste
- * autolagring av et annet felt skrev den tilbake.
+ * Bryteren slår om med en gang (`useOptimistic`), og er tegnet med «On»/«Off»
+ * så den ikke kan leses som et merke som sier at showet allerede er åpent.
+ * Publikum og frist skrives med en gang de endres — en lagre-knapp for et
+ * nedtrekk og en dato ville vært en knapp for mye.
  */
-export function SubmissionsToggle({
+export function ApplicationsCard({
   showId,
-  reqId,
   open,
+  hasSpots,
+  audience,
+  closeAt,
+  rosterSize,
   disabled,
-  onChange,
 }: {
   showId: string
-  reqId: string
+  /** Minst én plass er åpen for søknader. */
   open: boolean
+  hasSpots: boolean
+  audience: SubmissionsAudience
+  closeAt: string | null
+  rosterSize: number
   disabled: boolean
-  onChange?: (open: boolean) => void
 }) {
   const router = useRouter()
   const [pending, startTransition] = React.useTransition()
   const [shown, setShown] = React.useOptimistic(open)
-
-  function toggle() {
-    const next = !shown
-    const fd = new FormData()
-    fd.set('show_id', showId)
-    fd.set('req_id', reqId)
-    fd.set('submissions_open', String(next))
-
-    startTransition(async () => {
-      setShown(next)
-      try {
-        await toggleRequirementSubmissionsAction(fd)
-        onChange?.(next)
-        toast.success(next ? 'Spot open for submissions' : 'Spot closed for submissions')
-        router.refresh()
-      } catch (err: unknown) {
-        toast.error((err as Error)?.message ?? 'Could not change the spot')
-      }
-    })
-  }
-
-  return (
-    <button
-      type="button"
-      role="switch"
-      onClick={toggle}
-      disabled={disabled || pending}
-      aria-checked={shown}
-      title={shown ? 'Comedians can apply for this spot. Click to close it.' : 'Let comedians apply for this spot'}
-      className={cn(
-        'inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-2 rounded-4xl border px-2.5 text-xs font-medium transition-colors',
-        'disabled:cursor-not-allowed disabled:opacity-60',
-        shown
-          ? 'border-primary/40 bg-primary/10 text-foreground hover:bg-primary/15'
-          : 'border-border bg-background text-muted-foreground hover:text-foreground'
-      )}
-    >
-      <span>Submissions</span>
-      <span
-        aria-hidden
-        className={cn(
-          'relative inline-flex h-3.5 w-6 shrink-0 items-center rounded-full transition-colors',
-          shown ? 'bg-primary' : 'bg-muted-foreground/30'
-        )}
-      >
-        <span
-          className={cn(
-            'absolute size-2.5 rounded-full bg-background shadow-sm transition-transform',
-            shown ? 'translate-x-3' : 'translate-x-0.5'
-          )}
-        />
-      </span>
-      <span className={cn('w-5 text-left', shown && 'text-primary')}>{shown ? 'On' : 'Off'}</span>
-    </button>
-  )
-}
-
-// ─── SubmissionsBar ───────────────────────────────────────────────────────────
-
-/**
- * Publikummet og fristen — showets to søknadsinnstillinger, på én rad.
- *
- * Begge skrives med en gang de endres. Det er to felter, ikke et skjema:
- * en lagre-knapp for et nedtrekk og en dato ville vært en knapp for mye.
- */
-export function SubmissionsBar({
-  showId,
-  audience,
-  closeAt,
-  rosterSize,
-  pendingTotal,
-  disabled,
-}: {
-  showId: string
-  audience: SubmissionsAudience
-  closeAt: string | null
-  rosterSize: number
-  pendingTotal: number
-  disabled: boolean
-}) {
-  const router = useRouter()
-  const [pending, startTransition] = React.useTransition()
 
   /* `<input type="date">` vil ha «2025-10-02». Verdien er lagret som slutten
      av dagen i UTC, så vi leser den lokalt for å unngå å vise dagen før. */
@@ -226,6 +144,7 @@ export function SubmissionsBar({
     startTransition(async () => {
       try {
         await action(fd)
+
         router.refresh()
       } catch (err: unknown) {
         toast.error((err as Error)?.message ?? failure)
@@ -233,65 +152,119 @@ export function SubmissionsBar({
     })
   }
 
-  return (
-    <div className={cn(spotCardClass, 'flex flex-wrap items-center gap-x-3 gap-y-2 py-2 pl-4 pr-3')}>
-      <Megaphone className="size-[18px] shrink-0 text-[var(--ev-accent-fill)]" aria-hidden />
-      <span className="text-sm font-bold whitespace-nowrap">Submissions open to</span>
+  function toggle() {
+    const next = !shown
+    const fd = new FormData()
+    fd.set('show_id', showId)
+    fd.set('open', String(next))
+    // Samme transition som lagringen: `useOptimistic` holder verdien til den
+    // er ferdig, og da har siden hentet serverens verdi.
+    startTransition(async () => {
+      setShown(next)
+      try {
+        await setShowApplicationsOpenAction(fd)
+        toast.success(next ? 'Applications are open' : 'Applications are closed')
+        router.refresh()
+      } catch (err: unknown) {
+        toast.error((err as Error)?.message ?? 'Could not change applications')
+      }
+    })
+  }
 
-      <div className="flex items-center gap-0.5 rounded-4xl bg-muted p-[3px]">
-        {(['roster', 'everyone'] as const).map((value) => (
-          <button
-            key={value}
-            type="button"
-            disabled={disabled || pending}
-            aria-pressed={audience === value}
-            onClick={() => {
-              if (audience === value) return
-              const fd = new FormData()
-              fd.set('submissions_audience', value)
-              save(setSubmissionsAudienceAction, fd, 'Could not change who can apply')
-            }}
+  const locked = disabled || pending || !hasSpots
+
+  return (
+    <div className={cn(spotCardClass, 'space-y-3 px-4 py-3.5 sm:px-5')}>
+      <div className="flex items-start gap-3">
+        <Megaphone className="mt-0.5 size-[18px] shrink-0 text-[var(--ev-accent-fill)]" aria-hidden />
+        <div className="min-w-0 flex-1">
+          <p className="text-sm font-bold">Applications</p>
+          <p className="text-[13px] text-muted-foreground">
+            {hasSpots
+              ? 'Let comedians apply to be on your lineup.'
+              : 'Add spots to the lineup first. Then you can let comedians apply.'}
+          </p>
+        </div>
+        <button
+          type="button"
+          role="switch"
+          onClick={toggle}
+          disabled={locked}
+          aria-checked={shown}
+          aria-label="Applications"
+          className={cn(
+            'inline-flex h-[26px] shrink-0 cursor-pointer items-center gap-2 rounded-4xl border px-2.5 text-xs font-medium transition-colors',
+            'disabled:cursor-not-allowed disabled:opacity-60',
+            shown
+              ? 'border-primary/40 bg-primary/10 text-foreground hover:bg-primary/15'
+              : 'border-border bg-background text-muted-foreground hover:text-foreground'
+          )}
+        >
+          <span
+            aria-hidden
             className={cn(
-              'h-[26px] cursor-pointer rounded-4xl px-3 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60',
-              audience === value
-                ? 'bg-primary text-primary-foreground'
-                : 'text-muted-foreground hover:text-foreground'
+              'relative inline-flex h-3.5 w-6 shrink-0 items-center rounded-full transition-colors',
+              shown ? 'bg-primary' : 'bg-muted-foreground/30'
             )}
           >
-            {value === 'roster' ? 'Our comedians' : 'Everyone'}
-          </button>
-        ))}
+            <span
+              className={cn(
+                'absolute size-2.5 rounded-full bg-background shadow-sm transition-transform',
+                shown ? 'translate-x-3' : 'translate-x-0.5'
+              )}
+            />
+          </span>
+          <span className={cn('w-5 text-left', shown && 'text-primary')}>{shown ? 'On' : 'Off'}</span>
+        </button>
       </div>
 
-      <span className="text-[13px] whitespace-nowrap text-muted-foreground">
-        {audience === 'roster'
-          ? `${rosterSize} on your list`
-          : 'Everyone approved on Tickethalo'}
-      </span>
+      {shown && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t pt-3">
+          <span className="text-[13px] font-medium whitespace-nowrap">Open to</span>
+          <div className="flex items-center gap-0.5 rounded-4xl bg-muted p-[3px]">
+            {(['roster', 'everyone'] as const).map((value) => (
+              <button
+                key={value}
+                type="button"
+                disabled={disabled || pending}
+                aria-pressed={audience === value}
+                onClick={() => {
+                  if (audience === value) return
+                  const fd = new FormData()
+                  fd.set('submissions_audience', value)
+                  save(setSubmissionsAudienceAction, fd, 'Could not change who can apply')
+                }}
+                className={cn(
+                  'h-[26px] cursor-pointer rounded-4xl px-3 text-[13px] font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-60',
+                  audience === value
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:text-foreground'
+                )}
+              >
+                {value === 'roster' ? 'Our comedians' : 'Everyone'}
+              </button>
+            ))}
+          </div>
+          <span className="text-[13px] whitespace-nowrap text-muted-foreground">
+            {audience === 'roster' ? `${rosterSize} on your list` : 'Everyone approved on Tickethalo'}
+          </span>
 
-      <label className="flex items-center gap-1.5 text-[13px] whitespace-nowrap text-muted-foreground">
-        <span>Closes</span>
-        <Input
-          type="date"
-          defaultValue={dateValue}
-          disabled={disabled || pending}
-          aria-label="Submission deadline"
-          onChange={(event) => {
-            const fd = new FormData()
-            fd.set('submissions_close_at', event.target.value)
-            save(setSubmissionsDeadlineAction, fd, 'Could not set the deadline')
-          }}
-          className="h-[30px] w-[148px] rounded-lg border-input px-2 text-[13px] shadow-none"
-        />
-      </label>
-
-      {pendingTotal > 0 && (
-        <a
-          href={`/admin-app/shows/${showId}?tab=submissions`}
-          className="ml-auto text-[13px] font-medium whitespace-nowrap underline underline-offset-[3px]"
-        >
-          {pendingTotal} application{pendingTotal === 1 ? '' : 's'}
-        </a>
+          <label className="flex items-center gap-1.5 text-[13px] whitespace-nowrap text-muted-foreground sm:ml-auto">
+            <span>Closes</span>
+            <Input
+              type="date"
+              defaultValue={dateValue}
+              disabled={disabled || pending}
+              aria-label="Application deadline"
+              onChange={(event) => {
+                const fd = new FormData()
+                fd.set('submissions_close_at', event.target.value)
+                save(setSubmissionsDeadlineAction, fd, 'Could not set the deadline')
+              }}
+              className="h-[30px] w-[148px] rounded-lg border-input px-2 text-[13px] shadow-none"
+            />
+          </label>
+        </div>
       )}
     </div>
   )

@@ -270,9 +270,6 @@ async function getRequirementWriteInput(formData: FormData, showId: string) {
     energy_level: ((formData.get('energy_level') as RequirementEnergy | null) ?? 'any'),
     required_gender: ((formData.get('required_gender') as RequirementGender | null) ?? 'any'),
     min_skill_level: optionalSkillLevel(formData.get('min_skill_level')),
-    // Står som streng i skjemaet — en avslått checkbox sender ingenting, og
-    // `'false'` er sant som streng. Sammenlikningen må derfor være eksplisitt.
-    submissions_open: String(formData.get('submissions_open') ?? '') === 'true',
     compensation_type: compensationType,
     compensation_amount: compensationAmount,
     compensation_percent: compensationPercent,
@@ -601,13 +598,18 @@ export async function addRequirementAction(formData: FormData): Promise<Requirem
 
     // En plass som legges til i et show som allerede er i gang, skal ikke
     // vente på neste Start booking. Bølgen begynner nå, på dag 1.
-    const { data: show } = await db.from('shows').select('status').eq('id', showId).maybeSingle()
+    const [{ data: show }, { data: openSpot }] = await Promise.all([
+      db.from('shows').select('status').eq('id', showId).maybeSingle(),
+      // Søknadene er åpne eller stengte for hele showet; den nye plassen følger.
+      db.from('show_requirements').select('id').eq('show_id', showId).eq('submissions_open', true).limit(1).maybeSingle(),
+    ])
     const live = show?.status === 'booking' || show?.status === 'fullbooked' || show?.status === 'published'
 
     const { error } = await db.from('show_requirements').insert({
       show_id: showId,
       ...input,
-      auto_started_at: live && !input.submissions_open ? new Date().toISOString() : null,
+      submissions_open: Boolean(openSpot),
+      auto_started_at: live ? new Date().toISOString() : null,
     })
 
     if (error) throw new Error(error.message)
@@ -920,8 +922,7 @@ export async function updateRequirementAction(formData: FormData): Promise<Requi
     // vises på utkast, og et utkast har ikke startet. Stemplet vi `auto_started_at`
     // her, ville Start booking arvet en dato fra da plassen sist ble endret —
     // og et utkast som hadde ligget i ti dager sendte hele taket med tilbud på
-    // dag én. Bølgen settes i gang av Start booking og av
-    // `toggleRequirementSubmissionsAction`.
+    // dag én. Bølgen settes i gang av Start booking.
     revalidatePath(`/admin-app/shows/${showId}`)
   })
 }

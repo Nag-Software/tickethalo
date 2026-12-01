@@ -14,7 +14,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { shouldBypassImageOptimization } from '@/lib/utils'
 import { RoleIcon } from '@/components/admin/show-booking-card'
-import { SpotIconButton, SpotNumber, SubmissionsBar, SubmissionsToggle, spotCardClass } from './lineup-ui'
+import { SpotIconButton, SpotNumber, spotCardClass } from './lineup-ui'
 import { LineupQueueDialog, StartBookingCard } from './lineup-queue-dialog'
 import { unstartedSpots } from '@/lib/booking-rules'
 import { startBookingBlockers } from '@/lib/start-booking-blockers'
@@ -41,7 +41,7 @@ import {
 import { SKILL_REQUIREMENT_LABELS } from '@/lib/artist-score'
 import { formatDuration, MAX_SPOT_DURATION, MIN_SPOT_DURATION } from '@/lib/spot-duration'
 import { RebookChoiceDialog } from '@/components/admin/rebook-choice-dialog'
-import type { RequirementCompensationType, RequirementEnergy, RequirementGender, SkillLevel, SubmissionsAudience } from '@/types/database'
+import type { RequirementCompensationType, RequirementEnergy, RequirementGender, SkillLevel } from '@/types/database'
 
 type Artist = {
   id: string
@@ -72,7 +72,6 @@ type Requirement = {
   rebook_paused_at: string | null
   /** Dag 1 i automatikken. Null = ikke startet, se `unstartedSpots`. */
   auto_started_at: string | null
-  submissions_open: boolean
   compensation_type: RequirementCompensationType | null
   compensation_amount: number | null
   compensation_percent: number | null
@@ -196,10 +195,6 @@ export function LineupTab({
   skillRelaxationSuggestions,
   allSlotsFilled,
   publishReadiness,
-  submissionsAudience,
-  submissionsCloseAt,
-  rosterSize,
-  pendingSubmissionTotal,
   removedArtistIds,
   percentLimit,
 }: {
@@ -218,10 +213,6 @@ export function LineupTab({
   allSlotsFilled: boolean
   /** Det event-siden mangler før publisering — se `lib/publish-readiness.ts`. */
   publishReadiness: PublishReadinessItem[]
-  submissionsAudience: SubmissionsAudience
-  submissionsCloseAt: string | null
-  rosterSize: number
-  pendingSubmissionTotal: number
   /**
    * Komikere bookeren har tatt av showet. Motoren spør dem ikke igjen, men
    * bookeren kan fortsatt velge dem for hånd — da står det hvorfor.
@@ -712,19 +703,6 @@ export function LineupTab({
 
   return (
     <div className="space-y-3">
-      {/* Søknadsinnstillingene hører hjemme her også — det er denne fanen
-          bookeren står i mens søknadene faktisk kommer inn. */}
-      {requirements.length > 0 && (
-        <SubmissionsBar
-          showId={showId}
-          audience={submissionsAudience}
-          closeAt={submissionsCloseAt}
-          rosterSize={rosterSize}
-          pendingTotal={pendingSubmissionTotal}
-          disabled={showStatus === 'completed' || showStatus === 'cancelled'}
-        />
-      )}
-
       {remainingSpots.length > 0 && (
         <StartBookingCard
           showId={showId}
@@ -794,13 +772,6 @@ export function LineupTab({
                   {formatDuration(req.duration_minutes)}
                 </span>
               )}
-
-              <SubmissionsToggle
-                showId={showId}
-                reqId={req.id}
-                open={req.submissions_open}
-                disabled={showStatus === 'completed' || showStatus === 'cancelled'}
-              />
 
               {isLocked && (
                 <span className={`${STATUS_PILL_CLASS} bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400`}>
