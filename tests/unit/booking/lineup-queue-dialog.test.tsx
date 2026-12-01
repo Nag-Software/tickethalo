@@ -112,4 +112,30 @@ describe('review your line-up', () => {
     expect(within(list).getByText('Ida')).toBeTruthy()
     expect(within(list).queryByText(/If none of the above accept/)).toBeNull()
   })
+
+  it('promises nothing on a paused spot or when no more rounds go out', async () => {
+    const original = queue.value as Extract<LineupQueue, { ok: true }>
+    queue.value = {
+      ...original,
+      spots: [
+        spot({ requirementId: 'paused', position: 1, roleName: 'Paused', note: 'paused', nowCount: 0, tomorrowCount: 0, queue: hostQueue.slice(1) }),
+        spot({ requirementId: 'capped', position: 2, roleName: 'Capped', nowCount: 1, tomorrowCount: 0, queue: hostQueue.slice(1) }),
+      ],
+    } satisfies LineupQueue
+    try {
+      render(<LineupQueueDialog showId="show-1" open onOpenChange={() => {}} mode="review" />)
+      fireEvent.click(await screen.findByRole('button', { name: /Paused/ }))
+      const paused = await screen.findByRole('list', { name: 'Queue for Paused' })
+      expect(within(paused).queryByText(/get an offer/)).toBeNull()
+      // Bo får tilbudet på Capped, så Cy står øverst her.
+      expect(within(paused).getByText('Cy')).toBeTruthy()
+
+      fireEvent.click(screen.getByRole('button', { name: /Capped/ }))
+      const capped = await screen.findByRole('list', { name: 'Queue for Capped' })
+      expect(within(capped).getByText(/^These comedians get an offer/)).toBeTruthy()
+      expect(within(capped).queryByText(/by tomorrow/)).toBeNull()
+    } finally {
+      queue.value = original
+    }
+  })
 })

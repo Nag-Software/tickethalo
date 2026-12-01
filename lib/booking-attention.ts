@@ -48,6 +48,11 @@ export type AttentionRequirement = {
   oldestManualOfferAt: string | null
   /** Antall nei på plassen. */
   declined: number
+  /**
+   * Åpen for søknader. Motoren fyller plassen som de andre (migrasjon 102),
+   * men søkerne er ikke med i `matching`/`available`, som bare teller
+   * klubbens liste. «Ingen kandidater»-varslene gjelder derfor ikke her.
+   */
   submissionsOpen: boolean
   /** Motoren jobber på plassen. Er den av, rører den den ikke. */
   autoStarted: boolean
@@ -209,7 +214,7 @@ export function bookingAttention({ shows, settings, now = new Date() }: Attentio
     //
     // Et manuelt tilbud tar showet ut av utkast uten å starte bølgene. Showet
     // ser da i gang ut, mens motoren ikke rører en eneste plass.
-    const idleSpots = show.requirements.filter((req) => !req.autoStarted && !req.submissionsOpen)
+    const idleSpots = show.requirements.filter((req) => !req.autoStarted)
     if (show.status !== 'published' && idleSpots.length > 0 && openSpots.length > 0) {
       add(
         'critical',
@@ -225,7 +230,7 @@ export function bookingAttention({ shows, settings, now = new Date() }: Attentio
     //
     // «Remove» starter ikke lenger en ny runde av seg selv. Lukker bookeren
     // spørsmålet uten å velge, står plassen tom til noen ser den her.
-    const pausedSpots = openSpots.filter((req) => req.rebookPaused && !req.submissionsOpen && req.pendingManual === 0)
+    const pausedSpots = openSpots.filter((req) => req.rebookPaused && req.pendingManual === 0)
     if (show.status !== 'published' && pausedSpots.length > 0) {
       add(
         'warning',
@@ -305,7 +310,7 @@ export function bookingAttention({ shows, settings, now = new Date() }: Attentio
           'critical',
           `no-candidates-${req.id}`,
           `No one on the list meets the requirements for this spot.${hint}`,
-          'Relax the requirement, add comedians, or open for submissions',
+          'Relax the requirement, add comedians, or open the show for applications',
           label,
         )
       } else if (!req.submissionsOpen && req.available === 0 && req.pendingAuto === 0 && req.pendingManual === 0) {

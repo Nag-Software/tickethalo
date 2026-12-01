@@ -74,7 +74,7 @@ describe('ingen kandidater', () => {
     expect(keys([show()])).not.toContain('no-candidates-spot-1')
   })
 
-  it('varsler ikke på en plass som er åpen for søknader — der er det ikke motoren som fyller', () => {
+  it('varsler ikke om manglende kandidater på en plass som er åpen for søknader — søkerne telles ikke der', () => {
     expect(keys([show({ requirements: [spot({ matching: 0, available: 0, pendingAuto: 0, submissionsOpen: true })] })]))
       .not.toContain('no-candidates-spot-1')
   })
@@ -209,9 +209,10 @@ describe('bookingen er ikke startet', () => {
     expect(alert?.message).toContain('1 spot is')
   })
 
-  it('varsler ikke om en plass som er åpen for søknader', () => {
+  // Motoren fyller plasser åpne for søknader som de andre (migrasjon 102).
+  it('varsler også om en plass som er åpen for søknader', () => {
     const open = show({ requirements: [spot({ autoStarted: false, submissionsOpen: true, pendingAuto: 0 })] })
-    expect(keys([open])).not.toContain('not-started')
+    expect(keys([open])).toContain('not-started')
   })
 
   it('varsler ikke når lineupen er full', () => {

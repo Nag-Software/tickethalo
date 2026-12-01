@@ -501,14 +501,20 @@ function SpotQueue({
   // To grupper (Tom, 2026-12-01): de som får tilbud nå, og de neste som
   // får tilbud i morgen hvis ingen har sagt ja. Resten bak «Show more».
   // Ved kort frist går alle tilbudene ut med en gang, og det er ingen neste.
+  //
+  // Uten tilbud nå (pauset plass, eller plassen har nådd taket) lover vi
+  // ingenting: køen vises som den er, uten tekst og uten gråtone. «De neste»
+  // står bare når motoren faktisk har en runde til (`tomorrowCount`).
   const nowSize = spot.nowCount
-  const nextSize = rush ? 0 : NEXT_SHOWN
+  const plain = nowSize === 0
+  const nextSize = rush || plain || spot.tomorrowCount === 0 ? 0 : NEXT_SHOWN
+  const topSize = plain ? NEXT_SHOWN * 2 : nowSize
   const items = here.map(({ row, index }, place) => {
-    const group: Group = place < nowSize ? 'now' : place < nowSize + nextSize ? 'next' : 'rest'
+    const group: Group = place < topSize ? 'now' : place < topSize + nextSize ? 'next' : 'rest'
     let heading: Group | null = null
-    if (place === 0 && nowSize > 0) heading = 'now'
-    else if (place === nowSize && nextSize > 0) heading = 'next'
-    else if (place === nowSize + nextSize && showAll) heading = 'rest'
+    if (place === 0 && !plain) heading = 'now'
+    else if (place === topSize && nextSize > 0) heading = 'next'
+    else if (place === topSize + nextSize && showAll && !plain) heading = 'rest'
     // Opp/ned bytter med naboen i køen som vises.
     const before = here[place - 1]?.index
     const after = here[place + 1]?.index

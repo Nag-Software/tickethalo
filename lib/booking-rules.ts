@@ -128,7 +128,7 @@ export type RankedCandidate = {
   lastClubBookingDate: string | null
   /**
    * Har søkt på showet, og showet foreslår fra søknadene
-   * (`suggest_from_submissions`, migrasjon 101). Står først — se `spotOrder`.
+   * (alltid, migrasjon 102). Står først — se `spotOrder`.
    */
   applied?: boolean
 }

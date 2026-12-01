@@ -276,9 +276,7 @@ export async function loadBookingAttention(
           .filter((sent): sent is string => Boolean(sent))
           .sort()[0] ?? null,
         declined: showOffers.filter((offer) => offer.show_requirement_id === req.id && offer.status === 'declined').length,
-        // Motoren fyller plassene åpne for søknader som de andre (migrasjon
-        // 102), så varslene gjelder dem også.
-        submissionsOpen: false,
+        submissionsOpen: Boolean(req.submissions_open),
         autoStarted: Boolean(req.auto_started_at),
         rebookPaused: Boolean(req.rebook_paused_at),
         matching: matching.length,
