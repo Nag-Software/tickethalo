@@ -22,7 +22,7 @@ import type {
 } from '@/lib/booking-engine'
 import { SKILL_REQUIREMENT_LABELS } from '@/lib/artist-score'
 import { getLineupQueueAction, saveLineupQueueAction, startBookingAction } from '../actions'
-import { LineupCallout, SuggestFromSubmissionsToggle } from './lineup-ui'
+import { LineupCallout } from './lineup-ui'
 
 type LoadedQueue = Extract<LineupQueue, { ok: true }>
 type Addable = QueueComedian & { removed: boolean }
@@ -820,10 +820,7 @@ export function StartBookingCard({
   bookingBlockers,
   remaining,
   spotIds,
-  suggestFromSubmissions,
 }: {
-  /** «Applicants first» under knappen. Utelatt = vises ikke. */
-  suggestFromSubmissions?: boolean
   showId: string
   canStartBooking: boolean
   bookingBlockers: string[]
@@ -888,11 +885,6 @@ export function StartBookingCard({
               : 'Start booking without a suggestion →'}
         </Button>
       </div>
-      {suggestFromSubmissions !== undefined && (
-        <div className="pt-2">
-          <SuggestFromSubmissionsToggle showId={showId} enabled={suggestFromSubmissions} variant="compact" />
-        </div>
-      )}
       <LineupQueueDialog
         showId={showId}
         open={open}

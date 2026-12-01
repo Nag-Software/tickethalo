@@ -15,7 +15,6 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('@/lib/actions/submissions', () => ({
   setSubmissionsAudienceAction: vi.fn(),
   setSubmissionsDeadlineAction: vi.fn(),
-  setSuggestFromSubmissionsAction: vi.fn(),
   toggleRequirementSubmissionsAction: vi.fn(() => new Promise<void>((resolve) => { action.resolve = resolve })),
 }))
 

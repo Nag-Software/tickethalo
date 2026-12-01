@@ -79,17 +79,23 @@ describe('which spots get offers now', () => {
     expect(row).toMatchObject({ requirementId: 's1', slotsNeeded: 1, maxNewOffers: 2, candidateCount: 3 })
   })
 
-  it('leaves spots open for submissions, spots not started and filled spots alone', () => {
+  it('leaves spots not started and filled spots alone', () => {
     const rows = waveEntries({
       ...base,
       requirements: [
-        spot('open', { submissions_open: true }),
         spot('not-started', { auto_started_at: null }),
         spot('filled'),
       ],
       filled: new Map([['filled', 1]]),
     })
     expect(rows).toEqual([])
+  })
+
+  // Søkerne først er fast regel (migrasjon 102): en startet plass som er
+  // åpen for søknader, får tilbud som de andre.
+  it('offers on a started spot that is open for submissions', () => {
+    const rows = waveEntries({ ...base, requirements: [spot('open', { submissions_open: true })] })
+    expect(rows.map((row) => row.req.id)).toEqual(['open'])
   })
 
   it('counts only the candidates who meet the skill level', () => {

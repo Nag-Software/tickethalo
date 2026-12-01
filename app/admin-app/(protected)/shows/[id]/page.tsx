@@ -489,7 +489,6 @@ export default async function ShowDetailPage({
                 percentLimit={percentLimit}
                 matchCounts={requirementMatchCounts}
                 spotTypeNames={spotTypeNames}
-                suggestFromSubmissions={Boolean(show.suggest_from_submissions)}
               />
             : <LineupTab
                 showId={show.id}
@@ -542,7 +541,6 @@ export default async function ShowDetailPage({
                 pendingSubmissionTotal={pendingSubmissionTotal}
                 removedArtistIds={[...excludedArtistIds]}
                 percentLimit={percentLimit}
-                suggestFromSubmissions={Boolean(show.suggest_from_submissions)}
               />
         )}
 
@@ -550,7 +548,7 @@ export default async function ShowDetailPage({
         {tab === 'communication' && <CommunicationTab showId={show.id} />}
 
         {/* ══════════════════ SUBMISSIONS ══════════════════ */}
-        {tab === 'submissions' && submissionsView && <SubmissionsTab showId={show.id} view={submissionsView} suggestFromSubmissions={Boolean(show.suggest_from_submissions)} />}
+        {tab === 'submissions' && submissionsView && <SubmissionsTab showId={show.id} view={submissionsView} />}
 
         {/* ══════════════════ MARKETING ══════════════════ */}
         {tab === 'marketing' && <MarketingTab showId={id} />}

@@ -23,7 +23,7 @@ describe('applicants first in the suggestion', () => {
     expect(order.map((row) => row.id)).toEqual(['b', 'a'])
   })
 
-  it('puts applicants ahead of a queue saved before the setting was on, in the queue’s own order', () => {
+  it('puts applicants ahead of a queue saved before they applied, in the queue’s own order', () => {
     const queue = { order: ['star', 'b', 'mid', 'a'], removed: new Set<string>() }
     const order = spotOrder(
       [candidate('star', { score: 9 }), candidate('a', { applied: true }), candidate('mid'), candidate('b', { applied: true })],
@@ -69,8 +69,8 @@ describe('applicants the club has not reviewed', () => {
 describe('spots open for submissions on the remaining-spots card', () => {
   const spot = { id: 'open', quantity: 1, submissions_open: true, auto_started_at: null, rebook_paused_at: null }
 
-  it('are left out normally, and included when the show suggests from submissions', () => {
-    expect(unstartedSpots([spot], new Map())).toHaveLength(0)
-    expect(unstartedSpots([spot], new Map(), { fromSubmissions: true })).toHaveLength(1)
+  // Søkerne først er fast regel (migrasjon 102): en åpen plass fylles som de andre.
+  it('are included like the other spots', () => {
+    expect(unstartedSpots([spot], new Map())).toHaveLength(1)
   })
 })

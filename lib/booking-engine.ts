@@ -163,7 +163,6 @@ type EngineShow = {
   start_time: string | null
   club_id: string | null
   /** Søkerne er med i forslaget og står først. Se migrasjon 101. */
-  suggest_from_submissions?: boolean | null
 }
 
 /** Søknadene bookeren fortsatt kan ta stilling til — samme som `OPEN_SUBMISSION_STATUSES`. */
@@ -222,12 +221,12 @@ async function loadCandidates(
 ): Promise<Candidate[]> {
   const reviews = await clubArtistReviews(admin, show.club_id)
 
-  // Søkerne på showet, når klubben vil ha forslag fra søknadene. De som ikke
+  // Søkerne på showet (alltid først, migrasjon 102). De som ikke
   // står på klubbens liste ennå, er med likevel — de har søkt på nettopp dette
   // showet — og matches på sin egen profil til de får et tilbud.
   // Bare på et show som hører til en klubb: et tilbud til en søker er å ta
   // hen inn på klubbens liste, og uten klubb finnes ingen liste.
-  const applicantIds = show.suggest_from_submissions && show.club_id
+  const applicantIds = show.club_id
     ? await openApplicantIds(admin, show.id)
     : []
   const applied = new Set(applicantIds)
@@ -435,7 +434,7 @@ async function loadShowPlan(
 ): Promise<{ ok: true; plan: ShowPlan } | { ok: false; reason: PlanSkipReason }> {
   const { data: show, error: showError } = await admin
     .from('shows')
-    .select('id, title, date, start_time, venue_name, venue_address, currency, status, club_id, gig_types, suggest_from_submissions')
+    .select('id, title, date, start_time, venue_name, venue_address, currency, status, club_id, gig_types')
     .eq('id', showId)
     .single()
 
@@ -460,20 +459,18 @@ async function loadShowPlan(
   const settings = await loadBookingSettings(admin)
   const now = new Date()
 
-  // «Suggest line-up based on submissions» (migrasjon 101): plassene som er
-  // åpne for søknader, fylles da som de andre — med søkerne først. Ellers
-  // holder motoren seg unna dem, som før.
-  const fromSubmissions = Boolean(show.suggest_from_submissions)
+  // Plassene åpne for søknader fylles som de andre, med søkerne først
+  // (migrasjon 102). Før holdt motoren seg unna dem uten en egen avkrysning,
+  // og da foreslo «Book line-up» ingen.
   const requirements = (requirementRows as unknown as EngineRequirement[]).map((req) => ({
     ...req,
-    submissions_open: fromSubmissions ? false : req.submissions_open,
     min_skill_level: req.min_skill_level ?? null,
     // Start booking er dag 1 for hver plass som ikke tar imot søknader —
     // samme regel som `startAutoBooking`. Bare for plassene starten gjelder:
     // alle på et utkast, de valgte på kortet for resten av plassene, og
     // ingen når bookeren bare ser på køen. Ellers lovet «Review queue»
     // tilbud på plasser som aldri ble startet.
-    auto_started_at: mode === 'preview' && (fromSubmissions || !req.submissions_open) && (
+    auto_started_at: mode === 'preview' && (
       show.status === 'draft' || previewStartIds?.has(req.id)
     )
       ? req.auto_started_at ?? now.toISOString()
@@ -982,10 +979,9 @@ export async function saveLineupQueues(showId: string, clubId: string | null, in
   if (reqError ?? rosterError) throw new Error((reqError ?? rosterError)!.message)
 
   const spotIds = new Set((requirementRows ?? []).map((row) => row.id))
-  // Søkerne er med i køen når showet foreslår fra søknadene (migrasjon 101),
-  // også før de står på klubbens liste — de kommer dit med tilbudet.
-  const { data: show } = await admin.from('shows').select('suggest_from_submissions').eq('id', showId).maybeSingle()
-  const applicants = show?.suggest_from_submissions ? await openApplicantIds(admin, showId) : []
+  // Søkerne er med i køen (migrasjon 102), også før de står på klubbens
+  // liste — de kommer dit med tilbudet.
+  const applicants = await openApplicantIds(admin, showId)
   const roster = new Set([...(rosterRows ?? []).map((row) => row.artist_id), ...applicants])
   const updatedAt = new Date().toISOString()
 

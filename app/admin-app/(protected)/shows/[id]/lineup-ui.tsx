@@ -5,12 +5,10 @@ import { Megaphone } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import {
   setSubmissionsAudienceAction,
   setSubmissionsDeadlineAction,
-  setSuggestFromSubmissionsAction,
   toggleRequirementSubmissionsAction,
 } from '@/lib/actions/submissions'
 import type { SubmissionsAudience } from '@/types/database'
@@ -306,87 +304,3 @@ export function SubmissionsBar({
  * mer enn «Energy» gjør inne i ruten, og lineupen ble dobbelt så høy som
  * den trengte.
  */
-
-// ─── SuggestFromSubmissionsToggle ─────────────────────────────────────────────
-
-/**
- * «Suggest line-up based on submissions» (ClickUp, Tom 2026-11-16).
- *
- * Står på Submissions-fanen og ved «Suggest line-up now» på Lineup-fanen.
- * Begge leser og skriver `shows.suggest_from_submissions`, så det som krysses
- * av på den ene fanen, står krysset av på den andre.
- *
- * `variant="full"` har overskrift og forklaring (Submissions);
- * `variant="compact"` er én linje under forslagsknappen (Lineup).
- */
-export function SuggestFromSubmissionsToggle({
-  showId,
-  enabled,
-  disabled,
-  variant = 'full',
-}: {
-  showId: string
-  enabled: boolean
-  disabled?: boolean
-  variant?: 'full' | 'compact'
-}) {
-  const router = useRouter()
-  // Klikket vises med en gang; når siden er tegnet på nytt, er serverens
-  // verdi (`enabled`) fasiten igjen.
-  const [optimistic, setOptimistic] = React.useState<boolean | null>(null)
-  const [pending, startTransition] = React.useTransition()
-  const checked = pending && optimistic !== null ? optimistic : enabled
-
-  function toggle(next: boolean) {
-    setOptimistic(next)
-    startTransition(async () => {
-      const result = await setSuggestFromSubmissionsAction({ showId, enabled: next })
-      if (!result.ok) {
-        toast.error(result.error)
-        return
-      }
-      router.refresh()
-    })
-  }
-
-  const id = `suggest-from-submissions-${React.useId()}`
-
-  // Teksten sier hva som skjer, ikke hva innstillingen heter: en booker som
-  // er ny på plattformen skal skjønne det uten å kjenne «forslaget».
-  if (variant === 'compact') {
-    return (
-      <div className="flex items-start gap-2">
-        <Checkbox
-          id={id}
-          checked={checked}
-          disabled={disabled || pending}
-          onCheckedChange={(value) => toggle(value === true)}
-          className="mt-0.5"
-        />
-        <label htmlFor={id} className="cursor-pointer text-xs leading-snug">
-          <span className="font-medium text-foreground">Applicants first</span>
-          <span className="block text-muted-foreground">Comedians who applied to this show are suggested before the rest of your list.</span>
-        </label>
-      </div>
-    )
-  }
-
-  return (
-    <div className={cn(spotCardClass, 'flex items-start gap-3 px-4 py-3')}>
-      <Checkbox
-        id={id}
-        checked={checked}
-        disabled={disabled || pending}
-        onCheckedChange={(value) => toggle(value === true)}
-        className="mt-0.5"
-      />
-      <label htmlFor={id} className="cursor-pointer space-y-0.5">
-        <span className="block text-sm font-semibold">Put applicants first in the line-up</span>
-        <span className="block text-xs text-muted-foreground">
-          When you suggest a line-up, comedians who applied to this show are picked first for the spots that fit them.
-          Nothing is sent until you start booking.
-        </span>
-      </label>
-    </div>
-  )
-}

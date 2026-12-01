@@ -27,9 +27,9 @@ describe('spots the suggestion can still fill', () => {
     expect(unstartedSpots(spots, new Map()).map((row) => row.id)).toEqual(['opener'])
   })
 
-  it('leaves out spots open for submissions and spots waiting on the booker after a removal', () => {
+  it('leaves out spots waiting on the booker after a removal, but not spots open for submissions', () => {
     const spots = [spot('open', { submissions_open: true }), spot('paused', { rebook_paused_at: '2026-11-16T10:00:00Z' }), spot('free')]
-    expect(unstartedSpots(spots, new Map()).map((row) => row.id)).toEqual(['free'])
+    expect(unstartedSpots(spots, new Map()).map((row) => row.id)).toEqual(['open', 'free'])
   })
 
   it('keeps a spot with seats left even if some are taken', () => {

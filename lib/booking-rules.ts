@@ -374,7 +374,6 @@ export function waveEntries<R extends WaveRequirement>({
   queues?: ReadonlyMap<string, SpotQueue>
 }): WaveEntry<R>[] {
   return requirements.flatMap((req) => {
-    if (req.submissions_open) return []
     if (!req.auto_started_at) return []
     // Bookeren har tatt en komiker ut og skal selv velge om plassen fylles
     // for hånd eller av motoren. Til da står den — også i den daglige kjøringen.
@@ -586,12 +585,9 @@ export type UnstartedSpotInput = {
 export function unstartedSpots<T extends UnstartedSpotInput>(
   requirements: T[],
   taken: ReadonlyMap<string, number>,
-  /** Showet foreslår fra søknadene (migrasjon 101): plassene åpne for søknader er med. */
-  { fromSubmissions = false }: { fromSubmissions?: boolean } = {},
 ): T[] {
   return requirements.filter((req) =>
-    (fromSubmissions || !req.submissions_open)
-    && !req.auto_started_at
+    !req.auto_started_at
     && !req.rebook_paused_at
     && (taken.get(req.id) ?? 0) < Math.max(1, req.quantity),
   )

@@ -22,7 +22,6 @@ vi.mock('@/app/admin-app/(protected)/shows/actions', () => ({
 vi.mock('@/lib/actions/submissions', () => ({
   setSubmissionsAudienceAction: vi.fn(),
   setSubmissionsDeadlineAction: vi.fn(),
-  setSuggestFromSubmissionsAction: vi.fn(),
   toggleRequirementSubmissionsAction: vi.fn(),
 }))
 
