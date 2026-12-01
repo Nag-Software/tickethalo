@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { ArrowRight, ChevronDown, ChevronUp, CircleHelp, GripVertical, Plus, RefreshCw, ShieldCheck, Sparkles, TriangleAlert, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, CircleHelp, GripVertical, Plus, RefreshCw, Sparkles, TriangleAlert, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -273,11 +273,7 @@ export function LineupQueueDialog({ showId, open, onOpenChange, mode, canStartBo
             <DialogTitle className="text-base font-bold">Review your line-up</DialogTitle>
             <DialogDescription className="mt-0.5 truncate text-xs text-muted-foreground">
               {data
-                ? [
-                  shortDate(data.show.date),
-                  data.show.venue,
-                  `Line-up deadline ${shortDate(data.show.lineupDeadline)}`,
-                ].filter(Boolean).join(' · ')
+                ? [shortDate(data.show.date), data.show.venue].filter(Boolean).join(' · ')
                 : 'Loading the queue…'}
             </DialogDescription>
           </div>
@@ -297,22 +293,6 @@ export function LineupQueueDialog({ showId, open, onOpenChange, mode, canStartBo
             <X className="size-4" />
           </Button>
         </div>
-
-        {/* ── Garantien ──
-            Bookerne var redde for at samme komiker kunne bli booket på to
-            plasser. Det står derfor framme, over hele lineupen, ikke bak Help.
-            Motoren hopper over alle som alt er spurt på showet (`involved` i
-            loadShowPlan: tilbud ute, booket, sagt nei eller ikke svart), og
-            fordeler hver bølge med `allocateWave`. */}
-        {data && (
-          <div className="flex items-center gap-2 border-b bg-emerald-50 px-4 py-2 text-xs text-emerald-900 sm:px-5 dark:bg-emerald-950/40 dark:text-emerald-200">
-            <ShieldCheck className="size-4 shrink-0" aria-hidden />
-            <p>
-              <span className="font-semibold">One spot per comedian.</span>{' '}
-              No one gets offers for two spots on this show — not even after saying no.
-            </p>
-          </div>
-        )}
 
         {/* ── Body ── */}
         {error ? (
@@ -369,7 +349,6 @@ export function LineupQueueDialog({ showId, open, onOpenChange, mode, canStartBo
                   rows={queues[selected.requirementId] ?? []}
                   addable={addable[selected.requirementId] ?? []}
                   offeredFor={offeredFor}
-                  spotById={spotById}
                   rush={data.rush}
                   started={data.show.started}
                   today={today}
@@ -377,7 +356,6 @@ export function LineupQueueDialog({ showId, open, onOpenChange, mode, canStartBo
                   onMove={(from, to) => move(selected.requirementId, from, to)}
                   onRemove={(index) => remove(selected.requirementId, index)}
                   onAdd={(artistId) => add(selected.requirementId, artistId)}
-                  onSelectSpot={setSelectedId}
                 />
               )}
             </div>
@@ -438,16 +416,7 @@ function QueueHelp({ rush, started }: { rush: boolean; started: boolean }) {
             <p className="text-muted-foreground">
               {rush
                 ? `Drag to set the order. The line-up deadline is close, so the top of each queue gets offers at once when you ${started ? 'save' : 'start'}.`
-                : `Drag to set the order. The top of each queue gets offers when you ${started ? 'save' : 'start'}. If none of them accept, the next ones get an offer the next morning, until the spot is filled.`}
-            </p>
-          </div>
-        </div>
-        <div className="flex gap-2.5">
-          <ArrowRight className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
-          <div>
-            <p className="font-semibold">Skipped here</p>
-            <p className="text-muted-foreground">
-              A comedian at the top of two queues gets the offer for one of them. On the other spot they are listed under Skipped here, with the spot they get instead.
+                : `Drag to set the order. The top of each queue gets offers when you ${started ? 'save' : 'start'}. If none of them accept, the next ones get an offer the next morning, until the spot is filled. No one gets offers for two spots on the same show.`}
             </p>
           </div>
         </div>
@@ -463,24 +432,21 @@ function firstInLine(spot: LineupQueueSpot, rows: QueueComedian[], offeredFor: R
   return (offered ?? waiting ?? null)?.name ?? null
 }
 
-type Divider = 'now' | 'tomorrow' | 'later' | 'rush'
+type Group = 'now' | 'next' | 'rest'
 
-/**
- * Så mange i køen vises før «Show more». Bookerne leste en lang kø som en
- * liste over alle som kanskje fikk tilbud; de fem øverste er dem det gjelder.
- */
-const VISIBLE_QUEUE = 5
+/** Så mange av de neste vises gråtonet under dem som får tilbud nå. */
+const NEXT_SHOWN = 2
 
-function dividerText(kind: Divider, started: boolean) {
-  switch (kind) {
-    case 'rush':
-      return 'Line-up deadline is close — all offers go out at once'
+function groupText(group: Group, started: boolean) {
+  switch (group) {
     case 'now':
-      return started ? 'Offers sent when you save' : 'Offers sent when you start'
-    case 'tomorrow':
-      return 'Wave 2 · tomorrow morning if still open'
-    case 'later':
-      return 'Later waves · until the spot is filled'
+      return started
+        ? 'These comedians get an offer when you save. The first to accept is booked.'
+        : 'These comedians get an offer. The first to accept is booked.'
+    case 'next':
+      return 'If none of the above accept by tomorrow, the next on the list get an offer.'
+    case 'rest':
+      return 'Later, until the spot is filled'
   }
 }
 
@@ -489,7 +455,6 @@ function SpotQueue({
   rows,
   addable,
   offeredFor,
-  spotById,
   rush,
   started,
   today,
@@ -497,13 +462,11 @@ function SpotQueue({
   onMove,
   onRemove,
   onAdd,
-  onSelectSpot,
 }: {
   spot: LineupQueueSpot
   rows: QueueComedian[]
   addable: Addable[]
   offeredFor: ReadonlyMap<string, string>
-  spotById: ReadonlyMap<string, LineupQueueSpot>
   rush: boolean
   started: boolean
   today: Date
@@ -511,7 +474,6 @@ function SpotQueue({
   onMove: (from: number, to: number) => void
   onRemove: (index: number) => void
   onAdd: (artistId: string) => void
-  onSelectSpot: (requirementId: string) => void
 }) {
   const [dragIndex, setDragIndex] = React.useState<number | null>(null)
   const [dropIndex, setDropIndex] = React.useState<number | null>(null)
@@ -528,35 +490,31 @@ function SpotQueue({
   const [showAll, setShowAll] = React.useState(false)
 
   // En komiker får aldri to tilbud på samme show (`allocateWave`). Den som får
-  // tilbudet på en annen plass, hoppes over her — og flyttes ned i en egen
-  // liste, så den som står øverst alltid er den som spørres først.
+  // tilbudet på en annen plass, vises ikke her: logikken forvirret bookerne
+  // (Tom, 2026-12-01), og den som står øverst er uansett den som spørres først.
   const here: Array<{ row: QueueComedian; index: number }> = []
-  const elsewhere: Array<{ row: QueueComedian; index: number; spot: LineupQueueSpot | null }> = []
   rows.forEach((row, index) => {
     const offeredOn = offeredFor.get(row.artistId)
-    if (offeredOn != null && offeredOn !== spot.requirementId) {
-      elsewhere.push({ row, index, spot: spotById.get(offeredOn) ?? null })
-    } else {
-      here.push({ row, index })
-    }
+    if (offeredOn == null || offeredOn === spot.requirementId) here.push({ row, index })
   })
 
+  // To grupper (Tom, 2026-12-01): de som får tilbud nå, og de neste som
+  // får tilbud i morgen hvis ingen har sagt ja. Resten bak «Show more».
+  // Ved kort frist går alle tilbudene ut med en gang, og det er ingen neste.
+  const nowSize = spot.nowCount
+  const nextSize = rush ? 0 : NEXT_SHOWN
   const items = here.map(({ row, index }, place) => {
-    let divider: Divider | null = null
-    if (place === 0 && spot.nowCount > 0) divider = rush ? 'rush' : 'now'
-    else if (place > 0 || spot.nowCount === 0) {
-      if (rush) {
-        if (place === spot.nowCount) divider = 'later'
-      } else if (place === spot.nowCount && spot.tomorrowCount > 0) divider = 'tomorrow'
-      else if (place === spot.nowCount + spot.tomorrowCount) divider = 'later'
-    }
-    // Opp/ned bytter med naboen i den synlige køen, ikke med en som er
-    // flyttet ned fordi hen spørres på en annen plass.
+    const group: Group = place < nowSize ? 'now' : place < nowSize + nextSize ? 'next' : 'rest'
+    let heading: Group | null = null
+    if (place === 0 && nowSize > 0) heading = 'now'
+    else if (place === nowSize && nextSize > 0) heading = 'next'
+    else if (place === nowSize + nextSize && showAll) heading = 'rest'
+    // Opp/ned bytter med naboen i køen som vises.
     const before = here[place - 1]?.index
     const after = here[place + 1]?.index
-    return { row, index, place, divider, before, after }
+    return { row, index, place, group, heading, before, after }
   })
-  const shown = showAll ? items : items.slice(0, VISIBLE_QUEUE)
+  const shown = showAll ? items : items.filter((item) => item.group !== 'rest')
   const hiddenCount = items.length - shown.length
 
   return (
@@ -601,12 +559,11 @@ function SpotQueue({
 
       {editable && (
         <ol className="space-y-1.5" aria-label={`Queue for ${spot.roleName}`}>
-          {shown.map(({ row, index, place, divider, before, after }) => (
+          {shown.map(({ row, index, place, group, heading, before, after }) => (
             <React.Fragment key={row.artistId}>
-              {divider && (
-                <li aria-hidden className="flex items-center gap-2 pt-1.5 text-[11px] font-medium text-muted-foreground">
-                  <span className="shrink-0">{dividerText(divider, started)}</span>
-                  <span className="h-px flex-1 border-t border-dashed" />
+              {heading && (
+                <li aria-hidden className={cn('pt-1.5 text-[13px] text-muted-foreground', heading === 'now' && 'font-medium text-foreground')}>
+                  {groupText(heading, started)}
                 </li>
               )}
               <li
@@ -632,6 +589,8 @@ function SpotQueue({
                 }}
                 className={cn(
                   'flex items-center gap-2 rounded-xl border bg-background px-1.5 py-1.5 transition-colors sm:gap-2.5 sm:px-2',
+                  // Gråtonet: de spørres bare om ingen over sier ja.
+                  group !== 'now' && 'opacity-60 hover:opacity-100 focus-within:opacity-100',
                   dragIndex === index && 'opacity-50',
                   dropIndex === index && dragIndex !== index && 'border-[var(--ev-accent-fill)]',
                 )}
@@ -678,18 +637,18 @@ function SpotQueue({
                 onClick={() => setShowAll(true)}
                 className="w-full rounded-xl px-3 py-2 text-left text-xs font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground"
               >
-                Show {hiddenCount} more in the queue
+                Show the rest of the queue ({hiddenCount})
               </button>
             </li>
           )}
-          {showAll && items.length > VISIBLE_QUEUE && (
+          {showAll && hiddenCount === 0 && items.some((item) => item.group === 'rest') && (
             <li>
               <button
                 type="button"
                 onClick={() => setShowAll(false)}
                 className="w-full rounded-xl px-3 py-2 text-left text-xs font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground"
               >
-                Show only the top {VISIBLE_QUEUE}
+                Show less
               </button>
             </li>
           )}
@@ -699,40 +658,6 @@ function SpotQueue({
             </li>
           )}
         </ol>
-      )}
-
-      {editable && elsewhere.length > 0 && (
-        <div className="space-y-1.5">
-          <p className="flex items-center gap-1.5 pt-1.5 text-[11px] font-medium text-muted-foreground">
-            <ShieldCheck className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" aria-hidden />
-            Skipped here
-          </p>
-          <ul className="space-y-1.5" aria-label="Asked for another spot">
-            {elsewhere.map(({ row, index, spot: other }) => (
-              <li key={row.artistId} className="flex items-center gap-2.5 rounded-xl border border-dashed px-2.5 py-1.5">
-                <span className="opacity-60"><Avatar comedian={row} /></span>
-                <div className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium text-muted-foreground">{row.name}</span>
-                  {other ? (
-                    <button
-                      type="button"
-                      onClick={() => onSelectSpot(other.requirementId)}
-                      className="inline-flex max-w-full items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground hover:underline"
-                    >
-                      <ArrowRight className="size-3 shrink-0" aria-hidden />
-                      <span className="truncate">Gets #{other.position} {other.roleName} instead</span>
-                    </button>
-                  ) : (
-                    <span className="text-[11px] text-muted-foreground">Gets another spot instead</span>
-                  )}
-                </div>
-                <IconButton label={`Remove ${row.name} from the queue`} onClick={() => onRemove(index)} disabled={disabled}>
-                  <X className="size-4" />
-                </IconButton>
-              </li>
-            ))}
-          </ul>
-        </div>
       )}
 
       {editable && addable.length > 0 && (

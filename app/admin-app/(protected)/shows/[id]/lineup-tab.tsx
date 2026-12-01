@@ -1143,7 +1143,7 @@ export function LineupTab({
                       </div>
 
                       <span className={`${STATUS_PILL_CLASS} bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-400`}>
-                        Awaiting reply
+                        Awaiting reply from comedian
                       </span>
 
                       <span className="hidden w-20 shrink-0 text-right text-xs text-muted-foreground tabular-nums sm:block">
@@ -1368,7 +1368,7 @@ export function LineupTab({
                 <div key={o.id} className="flex items-center gap-3 px-4 py-3">
                   <div className="flex-1 text-sm font-medium">{artist?.full_name ?? '—'}</div>
                   <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-amber-100 text-amber-700">
-                    Awaiting reply
+                    Awaiting reply from comedian
                   </span>
                   <span className="text-xs text-muted-foreground">
                     {o.sent_at ? new Date(o.sent_at).toLocaleDateString('en-GB') : '—'}

@@ -22,7 +22,6 @@ vi.mock('@/app/admin-app/(protected)/shows/actions', () => ({
 vi.mock('@/lib/actions/submissions', () => ({
   setSubmissionsAudienceAction: vi.fn(),
   setSubmissionsDeadlineAction: vi.fn(),
-  toggleRequirementSubmissionsAction: vi.fn(),
 }))
 
 const { LineupQueueDialog } = await import('@/app/admin-app/(protected)/shows/[id]/lineup-queue-dialog')
@@ -71,40 +70,46 @@ queue.value = {
 } satisfies LineupQueue
 
 describe('review your line-up', () => {
-  it('moves a comedian offered elsewhere out of the queue and keeps the top in line with the side panel', async () => {
+  it('shows who gets an offer now and the next two, and nothing about the allocation', async () => {
     render(<LineupQueueDialog showId="show-1" open onOpenChange={() => {}} mode="start" />)
 
     const list = await screen.findByRole('list', { name: 'Queue for Host' })
+
+    // Bare dato og sted øverst (Tom, 2026-12-01).
+    expect(screen.getByText(/ · Club$/)).toBeTruthy()
+    expect(screen.queryByText(/Line-up deadline/)).toBeNull()
     const names = within(list).getAllByRole('listitem').map((item) => item.textContent ?? '')
 
-    // Ida er ikke i køen her — hen står nederst, med plassen hen får tilbud på.
+    // Ida får tilbud på Middle. Her vises hun ikke, og heller ikke hvorfor.
     expect(names.some((text) => text.includes('Ida'))).toBe(false)
-    const elsewhere = screen.getByRole('list', { name: 'Asked for another spot' })
-    expect(elsewhere.textContent).toContain('Ida')
-    expect(elsewhere.textContent).toContain('Gets #2 Middle instead')
+    expect(screen.queryByRole('list', { name: 'Asked for another spot' })).toBeNull()
+    expect(screen.queryByText('One spot per comedian.')).toBeNull()
+
+    // Én får tilbud nå, de to neste står under, resten er skjult.
+    expect(within(list).getByText('These comedians get an offer. The first to accept is booked.')).toBeTruthy()
+    expect(within(list).getByText('If none of the above accept by tomorrow, the next on the list get an offer.')).toBeTruthy()
+    expect(names.find((text) => /Bo|Cy|Dan/.test(text))).toContain('Bo')
+    expect(within(list).getByText('Dan')).toBeTruthy()
+    expect(within(list).queryByText('Eva')).toBeNull()
+    fireEvent.click(within(list).getByRole('button', { name: 'Show the rest of the queue (3)' }))
+    expect(within(list).getByText('Gus')).toBeTruthy()
 
     // Den øverste i køen er den sidepanelet sier blir spurt først.
-    expect(names.find((text) => /Bo|Cy|Dan/.test(text))).toContain('Bo')
     const side = within(screen.getByRole('navigation', { name: 'Lineup spots' })).getAllByRole('button')
     expect(side[0].textContent).toContain('Bo first')
     expect(screen.getByRole('button', { name: 'Move Bo up' })).toHaveProperty('disabled', true)
-
-    // Fem vises, resten ligger bak «Show more».
-    expect(within(list).queryByText('Gus')).toBeNull()
-    fireEvent.click(within(list).getByRole('button', { name: 'Show 1 more in the queue' }))
-    expect(within(list).getByText('Gus')).toBeTruthy()
-
-    // Garantien står framme, og bunnlinjen teller ulike komikere.
-    expect(screen.getByText('One spot per comedian.')).toBeTruthy()
     expect(screen.getByText(/to two different comedians · 2 spots/)).toBeTruthy()
 
     // Hvordan køen virker, står bak Help.
     fireEvent.click(screen.getByRole('button', { name: 'Help' }))
     expect(await screen.findByText('Who gets asked first')).toBeTruthy()
-    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+  })
 
-    // Plassen Ida får tilbud på, er ett klikk unna.
-    fireEvent.click(within(elsewhere).getByRole('button', { name: /Gets #2 Middle instead/ }))
-    expect(await screen.findByRole('list', { name: 'Queue for Middle' })).toBeTruthy()
+  it('leaves out the next-in-line text when no one is left after those asked now', async () => {
+    render(<LineupQueueDialog showId="show-1" open onOpenChange={() => {}} mode="start" />)
+    fireEvent.click(await screen.findByRole('button', { name: /Middle/ }))
+    const list = await screen.findByRole('list', { name: 'Queue for Middle' })
+    expect(within(list).getByText('Ida')).toBeTruthy()
+    expect(within(list).queryByText(/If none of the above accept/)).toBeNull()
   })
 })

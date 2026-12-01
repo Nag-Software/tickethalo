@@ -948,7 +948,8 @@ export async function getLineupQueue(
     ok: true,
     show: {
       date: plan.show.date,
-      venue: showVenue(plan.show).line || null,
+      // Bare navnet: dato og sted er alt bookeren trenger i dialogen (Tom, 2026-12-01).
+      venue: showVenue(plan.show).venue || null,
       lineupDeadline: plan.lineupDeadline.toISOString(),
       started: ENGINE_STATUSES.includes(plan.show.status as (typeof ENGINE_STATUSES)[number]),
     },
