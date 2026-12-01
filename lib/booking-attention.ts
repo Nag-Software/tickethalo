@@ -216,15 +216,17 @@ export function bookingAttention({ shows, settings, now = new Date() }: Attentio
     // ser da i gang ut, mens motoren ikke rører en eneste plass.
     // Bare plasser med ledige seter: en full plass trenger ingen bølge, og
     // spots åpne for søknader (migrasjon 102) kan være fylt uten å være startet.
-    const idleSpots = openSpots.filter((req) => !req.autoStarted)
-    if (show.status !== 'published' && idleSpots.length > 0 && openSpots.length > 0) {
+    // En plass bookeren har sendt et tilbud på selv, er tatt hånd om.
+    const idleSpots = openSpots.filter((req) => !req.autoStarted && req.pendingManual === 0)
+    if (show.status !== 'published' && idleSpots.length > 0) {
+      const wholeShow = idleSpots.length === show.requirements.length
       add(
         'critical',
         'not-started',
-        idleSpots.length === openSpots.length && openSpots.length === show.requirements.length
+        wholeShow
           ? 'Booking has not been started, so the system is not sending any offers for this show.'
-          : `${idleSpots.length} ${idleSpots.length === 1 ? 'spot is' : 'spots are'} not part of the booking and won't get any offers.`,
-        'Start booking',
+          : `${idleSpots.length} open ${idleSpots.length === 1 ? 'spot has' : 'spots have'} no auto-booking yet. No offers go out for ${idleSpots.length === 1 ? 'it' : 'them'} until you fill the remaining spots.`,
+        wholeShow ? 'Start booking' : 'Fill the remaining spots',
       )
     }
 

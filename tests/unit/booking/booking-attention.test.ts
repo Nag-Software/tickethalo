@@ -206,7 +206,7 @@ describe('bookingen er ikke startet', () => {
       requirements: [spot({ id: 'a' }), spot({ id: 'b', autoStarted: false, pendingAuto: 0 })],
     })
     const alert = run([half]).find((row) => row.id.endsWith('not-started'))
-    expect(alert?.message).toContain('1 spot is')
+    expect(alert?.message).toContain('1 open spot has')
   })
 
   // Motoren fyller plasser åpne for søknader som de andre (migrasjon 102).
@@ -224,7 +224,16 @@ describe('bookingen er ikke startet', () => {
       ],
     })
     const alert = run([mixed]).find((row) => row.id.endsWith('not-started'))
-    expect(alert?.message).toContain('1 spot is')
+    expect(alert?.message).toContain('1 open spot has')
+  })
+
+  it('teller ikke en plass bookeren har sendt et tilbud på selv', () => {
+    const manual = show({
+      requirements: [spot({ id: 'a', autoStarted: false, pendingAuto: 0, pendingManual: 1 }), spot({ id: 'b', autoStarted: false, pendingAuto: 0 }), spot({ id: 'c' })],
+    })
+    const alert = run([manual]).find((row) => row.id.endsWith('not-started'))
+    expect(alert?.message).toContain('1 open spot has')
+    expect(alert?.action).toBe('Fill the remaining spots')
   })
 
   it('varsler ikke når lineupen er full', () => {
