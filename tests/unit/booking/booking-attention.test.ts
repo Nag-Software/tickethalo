@@ -215,6 +215,18 @@ describe('bookingen er ikke startet', () => {
     expect(keys([open])).toContain('not-started')
   })
 
+  it('teller ikke fylte plasser som ikke er startet', () => {
+    const mixed = show({
+      requirements: [
+        spot({ id: 'a', autoStarted: false, filled: 1, pendingAuto: 0 }),
+        spot({ id: 'b', autoStarted: false, pendingAuto: 0 }),
+        spot({ id: 'c' }),
+      ],
+    })
+    const alert = run([mixed]).find((row) => row.id.endsWith('not-started'))
+    expect(alert?.message).toContain('1 spot is')
+  })
+
   it('varsler ikke når lineupen er full', () => {
     const full = show({ requirements: [spot({ autoStarted: false, filled: 1, pendingAuto: 0 })] })
     expect(keys([full])).not.toContain('not-started')

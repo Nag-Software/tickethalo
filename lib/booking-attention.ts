@@ -214,12 +214,14 @@ export function bookingAttention({ shows, settings, now = new Date() }: Attentio
     //
     // Et manuelt tilbud tar showet ut av utkast uten å starte bølgene. Showet
     // ser da i gang ut, mens motoren ikke rører en eneste plass.
-    const idleSpots = show.requirements.filter((req) => !req.autoStarted)
+    // Bare plasser med ledige seter: en full plass trenger ingen bølge, og
+    // spots åpne for søknader (migrasjon 102) kan være fylt uten å være startet.
+    const idleSpots = openSpots.filter((req) => !req.autoStarted)
     if (show.status !== 'published' && idleSpots.length > 0 && openSpots.length > 0) {
       add(
         'critical',
         'not-started',
-        idleSpots.length === show.requirements.length
+        idleSpots.length === openSpots.length && openSpots.length === show.requirements.length
           ? 'Booking has not been started, so the system is not sending any offers for this show.'
           : `${idleSpots.length} ${idleSpots.length === 1 ? 'spot is' : 'spots are'} not part of the booking and won't get any offers.`,
         'Start booking',
