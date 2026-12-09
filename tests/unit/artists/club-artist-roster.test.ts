@@ -49,7 +49,7 @@ describe('club comedian roster', () => {
     await expect(clubArtistRoster(db, 'club-1')).resolves.toEqual([
       {
         artist,
-        review: { category: ['headliner'], admin_energy_level: 'high', admin_notes: null, is_flagged: false, flag_reason: null, flagged_at: null, score: 8.3, skill_level_override: null },
+        review: { category: ['headliner'], admin_energy_level: 'high', admin_notes: null, is_flagged: false, flag_reason: null, flagged_at: null, score: 8.3, skill_level_override: null, booking_type: 'regular' },
       },
     ])
   })
@@ -61,6 +61,15 @@ describe('club comedian roster', () => {
     const [set, unknown] = await clubArtistRoster(db, 'club-1')
     expect(set.review.skill_level_override).toBe('high')
     expect(unknown.review.skill_level_override).toBeNull()
+  })
+
+  it('reads guest comedians, and treats anything else as a regular', async () => {
+    const row = { artist_id: 'a1', category: null, admin_energy_level: null, admin_notes: null, is_flagged: false, flag_reason: null, flagged_at: null, score: '5.0', artists: artist }
+    const { db } = rosterQuery({ data: [{ ...row, booking_type: 'guest' }, { ...row, booking_type: null }] })
+
+    const [guest, fallback] = await clubArtistRoster(db, 'club-1')
+    expect(guest.review.booking_type).toBe('guest')
+    expect(fallback.review.booking_type).toBe('regular')
   })
 
   it('does not query without a club', async () => {

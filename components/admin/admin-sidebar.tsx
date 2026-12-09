@@ -31,7 +31,7 @@ import {
 
 const navItems = [
   { label: 'Shows', href: '/shows', icon: CalendarDays },
-  { label: 'Comedians', href: '/artists', icon: Users },
+  { label: 'My comedians', href: '/artists', icon: Users },
   { label: 'Discover comedians', href: '/discover', icon: UserSearch },
   { label: 'Orders', href: '/orders', icon: ShoppingCart },
   { label: 'Finances', href: '/finances', icon: Wallet },

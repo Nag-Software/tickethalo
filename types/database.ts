@@ -268,7 +268,11 @@ export type ClubArtist = {
   skill_level_override: SkillLevel | null
   /** Komikeren la seg selv til via klubbens invitasjonslenke. Se migrasjon 095. */
   joined_via_invite: boolean
+  /** Fast komiker eller gjest. Gjester auto-bookes bare der de har søkt. Se migrasjon 103. */
+  booking_type: ClubBookingType
 }
+
+export type ClubBookingType = 'regular' | 'guest'
 
 /** Klubbens invitasjonslenke for komikere. Se migrasjon 095 og lib/club-invite.ts. */
 export type ClubArtistInvite = {

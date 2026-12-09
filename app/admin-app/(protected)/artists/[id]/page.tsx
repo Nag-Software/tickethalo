@@ -8,7 +8,7 @@ import { EMPTY_REVIEW, clubArtistReview } from '@/lib/club-artist-profile'
 import { AdminHeader } from '@/components/admin/admin-header'
 import { ToastActionForm } from '@/components/toast-action-form'
 import { ArtistProfileCard } from '@/components/admin/artist-profile-card'
-import { ArtistEnergyBadge, ArtistStatusBadge, FlaggedBadge, SkillLevelBadge } from '@/components/admin/artist-badges'
+import { ArtistEnergyBadge, ArtistStatusBadge, GuestBadge, SkillLevelBadge } from '@/components/admin/artist-badges'
 import { SKILL_LEVEL_LABELS, effectiveSkillLevel, skillLevelFromScore } from '@/lib/artist-score'
 import { YouTubePlayerCard } from '@/components/youtube-player-card'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
@@ -39,8 +39,10 @@ import { profileBackLink } from '@/lib/artist-profile-back'
 
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
-const SELECT_CLASS =
-  'h-9 w-full rounded-4xl border border-input bg-input/30 px-3.5 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50'
+const BOOKING_TYPE_CHIPS = [
+  { value: 'regular', label: 'Regular comedian' },
+  { value: 'guest', label: 'Guest comedian' },
+] as const
 
 export default async function ArtistDetailPage({
   params,
@@ -143,7 +145,7 @@ export default async function ArtistDetailPage({
                   </span>
                 )}
                 {review.admin_energy_level && <ArtistEnergyBadge level={review.admin_energy_level} />}
-                {review.is_flagged && <FlaggedBadge />}
+                {inClub && review.booking_type === 'guest' && <GuestBadge />}
               </div>
             </div>
 
@@ -202,8 +204,7 @@ export default async function ArtistDetailPage({
                 </CardHeader>
                 <CardContent>
                   <p className="mb-4 text-xs leading-relaxed text-muted-foreground">
-                    Roles, energy, notes and the flag are yours alone. Another club booking the same
-                    comedian keeps its own.
+                    Evaluations are private to your club and never shared with comedians or other clubs.
                   </p>
                   <ToastActionForm
                     action={saveClubArtistReviewAction}
@@ -237,14 +238,36 @@ export default async function ArtistDetailPage({
                         ]}
                       />
                       <p className="text-xs leading-relaxed text-muted-foreground">
-                        Auto follows your reviews after each show (now {SKILL_LEVEL_LABELS[skillLevelFromScore(review.score)]}).
-                        Pick a level to set it yourself — it decides which spots they can be offered.
+                        By choosing Auto, the skill level will be adjusted based on your post-show reviews
+                        ({SKILL_LEVEL_LABELS.medium} as default, now {SKILL_LEVEL_LABELS[skillLevelFromScore(review.score)]}).
+                        Set a level manually to control which spots the comedian can be offered.
                       </p>
                     </div>
 
                     <div className="flex flex-col gap-2">
                       <Label>Book them as</Label>
-                      <div className="flex flex-wrap gap-1.5">
+                      {/* Fast komiker eller gjest (migrasjon 103). Gjester tar
+                          auto-bookeren bare med på show de har søkt på. */}
+                      <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label="Regular or guest">
+                        {BOOKING_TYPE_CHIPS.map((chip) => (
+                          <label key={chip.value} className="cursor-pointer">
+                            <input
+                              type="radio"
+                              name="booking_type"
+                              value={chip.value}
+                              defaultChecked={review.booking_type === chip.value}
+                              className="peer sr-only"
+                            />
+                            <span className="inline-flex select-none items-center rounded-full border px-3 py-1 text-xs font-medium transition-colors hover:bg-muted peer-focus-visible:ring-[3px] peer-focus-visible:ring-ring/50 peer-checked:border-primary peer-checked:bg-primary peer-checked:text-primary-foreground">
+                              {chip.label}
+                            </span>
+                          </label>
+                        ))}
+                      </div>
+                      <p className="text-xs leading-relaxed text-muted-foreground">
+                        Guests are left out of automatic booking, unless they apply for a show.
+                      </p>
+                      <div className="mt-1 flex flex-wrap gap-1.5">
                         {roleOptions.map((role) => (
                           <label key={role.value} className="cursor-pointer">
                             <Checkbox
@@ -281,49 +304,6 @@ export default async function ArtistDetailPage({
                 </CardContent>
               </Card>
 
-              <Card size="sm">
-                <CardHeader>
-                  <CardTitle>Flag</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <ToastActionForm
-                    action={saveClubArtistReviewAction}
-                    className="flex flex-col gap-3"
-                    successMessage={review.is_flagged ? 'Flag updated.' : 'Comedian flagged.'}
-                  >
-                    <input type="hidden" name="artist_id" value={artist.id} />
-
-                    <p className="text-xs leading-relaxed text-muted-foreground">
-                      A flagged comedian stays in the lists, but is skipped by automatic booking.
-                    </p>
-
-                    <ChipGroup
-                      label="Flagged"
-                      name="is_flagged"
-                      current={review.is_flagged ? 'true' : 'false'}
-                      chips={[
-                        { value: 'false', label: 'No' },
-                        { value: 'true', label: 'Flagged' },
-                      ]}
-                    />
-
-                    <div className="flex flex-col gap-2">
-                      <Label htmlFor="flag-reason">Reason</Label>
-                      <input
-                        id="flag-reason"
-                        name="flag_reason"
-                        defaultValue={review.flag_reason ?? ''}
-                        placeholder="Why was this comedian flagged?"
-                        className={SELECT_CLASS}
-                      />
-                    </div>
-
-                    <Button type="submit" variant="outline" size="sm" className="w-fit">
-                      Save flag
-                    </Button>
-                  </ToastActionForm>
-                </CardContent>
-              </Card>
               </>
             ) : (
               <Card size="sm">
@@ -332,8 +312,8 @@ export default async function ArtistDetailPage({
                 </CardHeader>
                 <CardContent>
                   <p className="text-xs leading-relaxed text-muted-foreground">
-                    Roles, energy, notes and flags belong to the club that books the comedian. Add
-                    them to your club to set yours.
+                    Roles, energy, notes and whether they are a regular or a guest belong to the club
+                    that books the comedian. Add them to your club to set yours.
                   </p>
                 </CardContent>
               </Card>

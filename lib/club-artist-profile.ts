@@ -1,6 +1,6 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { NEUTRAL_SCORE, isSkillLevel } from '@/lib/artist-score'
-import type { Artist, ClubArtist, EnergyLevel, SkillLevel } from '@/types/database'
+import type { Artist, ClubArtist, ClubBookingType, EnergyLevel, SkillLevel } from '@/types/database'
 
 type Db = ReturnType<typeof createAdminClient>
 
@@ -15,11 +15,11 @@ type Db = ReturnType<typeof createAdminClient>
  * Derfor går alle klubbflater gjennom denne modulen.
  */
 
-const REVIEW_FIELDS = 'artist_id, category, admin_energy_level, admin_notes, is_flagged, flag_reason, flagged_at, score, skill_level_override'
+const REVIEW_FIELDS = 'artist_id, category, admin_energy_level, admin_notes, is_flagged, flag_reason, flagged_at, score, skill_level_override, booking_type'
 
 export type ClubArtistReview = Pick<
   ClubArtist,
-  'category' | 'admin_energy_level' | 'admin_notes' | 'is_flagged' | 'flag_reason' | 'flagged_at' | 'score' | 'skill_level_override'
+  'category' | 'admin_energy_level' | 'admin_notes' | 'is_flagged' | 'flag_reason' | 'flagged_at' | 'score' | 'skill_level_override' | 'booking_type'
 >
 
 /** Det en komiker har før klubben har vurdert hen. */
@@ -32,6 +32,7 @@ export const EMPTY_REVIEW: ClubArtistReview = {
   flagged_at: null,
   score: NEUTRAL_SCORE,
   skill_level_override: null,
+  booking_type: 'regular',
 }
 
 /** Klubbens vurdering av én komiker. Null = ikke knyttet til klubben. */
@@ -201,7 +202,20 @@ function toReview(row: Record<string, unknown>): ClubArtistReview {
     // numeric kommer som tekst fra PostgREST.
     score: row.score != null ? Number(row.score) : NEUTRAL_SCORE,
     skill_level_override: isSkillLevel(row.skill_level_override) ? row.skill_level_override : null,
+    booking_type: isClubBookingType(row.booking_type) ? row.booking_type : 'regular',
   }
+}
+
+export function isClubBookingType(value: unknown): value is ClubBookingType {
+  return value === 'regular' || value === 'guest'
+}
+
+/**
+ * Kan auto-bookeren foreslå komikeren på dette showet? En gjest bare når hen
+ * har søkt på det — ellers står hen på lista for å bookes for hånd.
+ */
+export function autoBookable(review: Pick<ClubArtistReview, 'booking_type'>, applied: boolean): boolean {
+  return review.booking_type !== 'guest' || applied
 }
 
 /**

@@ -23,7 +23,7 @@ import {
   reopenSubmissionAction,
 } from '@/lib/actions/submissions'
 import { LineupCallout, SpotNumber, spotCardClass } from './lineup-ui'
-import type { SubmissionItem, SubmissionSpot, SubmissionsView } from './submissions-data'
+import type { SubmissionGroup, SubmissionItem, SubmissionSpot, SubmissionsView } from './submissions-data'
 
 /**
  * Søknadsfanen: komikerne som har søkt på showet.
@@ -39,6 +39,12 @@ import type { SubmissionItem, SubmissionSpot, SubmissionsView } from './submissi
  */
 
 type Filter = 'waiting' | 'waitlist' | 'handled' | 'all'
+
+const GROUPS: { key: SubmissionGroup; label: string; hint: string }[] = [
+  { key: 'regular', label: 'Regular comedians', hint: 'On your roster.' },
+  { key: 'guest', label: 'Guests', hint: 'On your roster as guests.' },
+  { key: 'new', label: 'Need approval', hint: 'Not on your roster yet. Approving adds them to your club.' },
+]
 
 const OPEN_STATUSES = new Set(['pending', 'shortlisted'])
 const PILL_CLASS = 'inline-flex shrink-0 items-center rounded-full px-2.5 py-1 text-xs font-medium'
@@ -231,13 +237,26 @@ export function SubmissionsTab({
         </div>
       ) : (
         <section className={cn(spotCardClass, 'overflow-hidden')} aria-label="Applications">
-          {others.length > 0 && (
-            <ul className="divide-y">
-              {others.map((item) => (
-                <SubmissionRow key={item.id} item={item} freeSpots={freeSpots} />
-              ))}
-            </ul>
-          )}
+          {/* Faste komikere, gjester og nye, i hver sin bolk (ClickUp
+              «Applications fane»). Rekkefølgen inne i bolken er som før. */}
+          {GROUPS.map((group, index) => {
+            const items = others.filter((item) => item.group === group.key)
+            if (items.length === 0) return null
+            const first = GROUPS.slice(0, index).every((earlier) => !others.some((item) => item.group === earlier.key))
+            return (
+              <div key={group.key} className={cn(!first && 'border-t')}>
+                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 bg-muted/50 px-4 py-2.5 sm:px-5">
+                  <span className="text-[13px] font-semibold">{group.label} · {items.length}</span>
+                  <span className="text-xs text-muted-foreground">{group.hint}</span>
+                </div>
+                <ul className="divide-y border-t">
+                  {items.map((item) => (
+                    <SubmissionRow key={item.id} item={item} freeSpots={freeSpots} />
+                  ))}
+                </ul>
+              </div>
+            )
+          })}
           {waitlist.length > 0 && (
             <div className={cn(others.length > 0 && 'border-t')}>
               <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 bg-muted/50 px-4 py-2.5 sm:px-5">
@@ -351,7 +370,7 @@ function SubmissionRow({ item, freeSpots }: { item: SubmissionItem; freeSpots: S
               {[...item.artist.details, `Applied ${item.appliedLabel}`].join(' · ')}
             </p>
 
-            {(item.source === 'invitation' || !item.onRoster || item.flagged || item.status === 'shortlisted') && (
+            {(item.source === 'invitation' || !item.onRoster || item.status === 'shortlisted') && (
               <div className="flex flex-wrap gap-1.5 pt-1">
                 {item.status === 'shortlisted' && (
                   <span className="rounded-md bg-[var(--ev-accent-fill)]/10 px-1.5 py-0.5 text-[11px] font-medium text-foreground">
@@ -369,11 +388,6 @@ function SubmissionRow({ item, freeSpots }: { item: SubmissionItem; freeSpots: S
                     title="Approving adds this comedian to your club"
                   >
                     New to your club
-                  </span>
-                )}
-                {item.flagged && (
-                  <span className="rounded-md bg-destructive/10 px-1.5 py-0.5 text-[11px] font-medium text-destructive">
-                    Flagged
                   </span>
                 )}
               </div>

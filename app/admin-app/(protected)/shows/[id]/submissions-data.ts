@@ -33,7 +33,11 @@ export type SubmissionItem = {
   }
   /** Klubben har knyttet komikeren til seg. */
   onRoster: boolean
-  flagged: boolean
+  /**
+   * Hvor søkeren hører hjemme i lista: fast komiker, gjest (migrasjon 103),
+   * eller ikke på klubbens liste ennå — da tar en godkjenning hen inn.
+   */
+  group: SubmissionGroup
   /** Statusen på tilbudet søknaden ble til. */
   offerStatus: BookingOffer['status'] | null
   /**
@@ -47,6 +51,8 @@ export type SubmissionItem = {
   /** Plassen bookeren ga komikeren. Bare på en godtatt søknad. */
   spotLabel: string | null
 }
+
+export type SubmissionGroup = 'regular' | 'guest' | 'new'
 
 /** En lineup-plass bookeren kan gi en søker. */
 export type SubmissionSpot = {
@@ -108,8 +114,8 @@ export async function loadSubmissions(
       ? db.from('artists').select('id, full_name, stage_name, profile_image_url, city, category').in('id', artistIds)
       : Promise.resolve({ data: [] as Array<{ id: string; full_name: string; stage_name: string | null; profile_image_url: string | null; city: string | null; category: string[] | null }> }),
     artistIds.length && clubId
-      ? db.from('club_artists').select('artist_id, category, is_flagged').eq('club_id', clubId).in('artist_id', artistIds)
-      : Promise.resolve({ data: [] as Array<{ artist_id: string; category: string[] | null; is_flagged: boolean }> }),
+      ? db.from('club_artists').select('artist_id, category, booking_type').eq('club_id', clubId).in('artist_id', artistIds)
+      : Promise.resolve({ data: [] as Array<{ artist_id: string; category: string[] | null; booking_type: string }> }),
   ])
 
   const artistById = new Map((artists ?? []).map((artist) => [artist.id, artist]))
@@ -198,7 +204,7 @@ export async function loadSubmissions(
           details: [artist.city, roles.slice(0, 3).join(', ')].filter((part): part is string => Boolean(part)),
         },
         onRoster: Boolean(review),
-        flagged: Boolean(review?.is_flagged),
+        group: !review ? 'new' : review.booking_type === 'guest' ? 'guest' : 'regular',
         offerStatus: row.booking_offer_id ? offerById.get(row.booking_offer_id)?.status ?? null : null,
         waitlist,
         blocker,

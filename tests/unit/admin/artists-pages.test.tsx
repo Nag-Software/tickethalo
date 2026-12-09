@@ -76,7 +76,26 @@ describe('club comedian list', () => {
 
     expect(field.value).toMatch(/\/artist-app\/join\/AbCdEfGhIjKlMnOpQrStUvWxYz012345$/)
     expect(container.textContent).toContain('3 comedians have joined via your link.')
-    expect(container.textContent).toContain('Reset link')
+    expect(container.textContent).not.toContain('Reset link')
+  })
+
+  it('splits the list into regulars and guests', async () => {
+    vi.mocked(clubArtistRoster).mockResolvedValue([
+      { artist: artist(ID_ADA, 'Ada Lovelace'), review: { ...EMPTY_REVIEW, category: ['headliner'] } },
+      { artist: artist(ID_TOM, 'Thomas Søyland'), review: { ...EMPTY_REVIEW, category: ['konferansier'], booking_type: 'guest' } },
+    ])
+
+    const guests = render(await ArtistsPage({ searchParams: Promise.resolve({ filter: 'guest' }) }))
+    const guestRows = [...guests.container.querySelectorAll('tbody tr')]
+    expect(guestRows).toHaveLength(1)
+    expect(guestRows[0].textContent).toContain('Thomas Søyland')
+    expect(guestRows[0].textContent).toContain('Guest')
+    guests.unmount()
+
+    const regulars = render(await ArtistsPage({ searchParams: Promise.resolve({ filter: 'regular' }) }))
+    const regularRows = [...regulars.container.querySelectorAll('tbody tr')]
+    expect(regularRows).toHaveLength(1)
+    expect(regularRows[0].textContent).toContain('Ada Lovelace')
   })
 
   it('passes the search to the roster query', async () => {
@@ -167,5 +186,24 @@ describe('club comedian profile', () => {
     vi.mocked(clubArtistReview).mockResolvedValue(null)
 
     await expect(ArtistDetailPage({ params: Promise.resolve({ id: ID_ADA }) })).rejects.toThrow('NEXT_NOT_FOUND')
+  })
+
+  it('books a club comedian as a regular or a guest, without the flag card', async () => {
+    vi.mocked(createAdminClient).mockReturnValue({ from: vi.fn(() => artistQuery(artist(ID_TOM, 'Thomas Søyland'))) } as never)
+    vi.mocked(getDefaultClubIdForAdmin).mockResolvedValue('club-1')
+    vi.mocked(reviewCounts).mockResolvedValue(new Map())
+    vi.mocked(clubArtistReview).mockResolvedValue({ ...EMPTY_REVIEW, booking_type: 'guest' })
+
+    const { container } = render(await ArtistDetailPage({ params: Promise.resolve({ id: ID_TOM }) }))
+    const guest = container.querySelector('input[name="booking_type"][value="guest"]') as HTMLInputElement
+    const regular = container.querySelector('input[name="booking_type"][value="regular"]') as HTMLInputElement
+
+    expect(guest.checked).toBe(true)
+    expect(regular.checked).toBe(false)
+    expect(container.textContent).toContain('Guest comedian')
+    expect(container.textContent).toContain('Evaluations are private to your club and never shared with comedians or other clubs.')
+    expect(container.textContent).toContain('By choosing Auto, the skill level will be adjusted based on your post-show reviews')
+    expect(container.querySelector('input[name="is_flagged"]')).toBeNull()
+    expect(container.textContent).not.toContain('Save flag')
   })
 })

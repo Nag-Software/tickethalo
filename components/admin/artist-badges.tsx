@@ -49,10 +49,9 @@ export function ArtistEnergyBadge({ level }: { level: EnergyLevel }) {
   return <span className={`${BASE} ${ENERGY_COLORS[level]}`}>{ENERGY_LABELS[level] ?? level} energy</span>
 }
 
-export function FlaggedBadge() {
-  return (
-    <span className={`${BASE} bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-400`}>Flagged</span>
-  )
+/** Gjest hos klubben: bookes for hånd, og av auto-bookeren bare der hen har søkt. */
+export function GuestBadge() {
+  return <span className={`${BASE} bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-400`}>Guest</span>
 }
 
 // High er grønt og Low gult, overalt nivået vises: profilen, køen og listene.

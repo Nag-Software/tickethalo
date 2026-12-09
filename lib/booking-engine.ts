@@ -18,7 +18,7 @@ import { lineupDeadlineDaysFor, type BookingSettings } from '@/lib/booking-setti
 import { loadBookingSettings } from '@/lib/booking-settings-store'
 import { effectiveSkillLevel, type SkillLevel } from '@/lib/artist-score'
 import type { ArtistGender, EnergyLevel, RequirementCompensationType } from '@/types/database'
-import { EMPTY_REVIEW, clubArtistReviews, withClubReview, type ClubArtistReview } from '@/lib/club-artist-profile'
+import { EMPTY_REVIEW, autoBookable, clubArtistReviews, withClubReview, type ClubArtistReview } from '@/lib/club-artist-profile'
 import { normalizeArtistRoleList } from '@/lib/artist-roles'
 import { appUrl } from '@/lib/app-url'
 import { showVenue } from '@/lib/show-venue'
@@ -219,7 +219,7 @@ async function loadCandidates(
   show: EngineShow,
   settings: BookingSettings,
 ): Promise<Candidate[]> {
-  const reviews = await clubArtistReviews(admin, show.club_id)
+  const allReviews = await clubArtistReviews(admin, show.club_id)
 
   // Søkerne på showet (alltid først, migrasjon 102). De som ikke
   // står på klubbens liste ennå, er med likevel — de har søkt på nettopp dette
@@ -230,6 +230,12 @@ async function loadCandidates(
     ? await openApplicantIds(admin, show.id)
     : []
   const applied = new Set(applicantIds)
+
+  // Gjester er med bare på show de har søkt på (migrasjon 103). Resten av
+  // klubbens liste er faste komikere, som motoren foreslår som før.
+  const reviews = new Map(
+    [...allReviews].filter(([artistId, review]) => autoBookable(review, applied.has(artistId))),
+  )
 
   const bookableIds = [...new Set([...reviews.keys(), ...applicantIds])]
   if (bookableIds.length === 0) return []

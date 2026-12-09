@@ -5,7 +5,9 @@ import { ClubProfileForm } from '@/components/admin/club-profile-form'
 import { ComedianProfileLink, type LinkedComedian } from '@/components/admin/comedian-profile-link'
 import { getDefaultClubIdForAdmin } from '@/lib/club-auth'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { appUrl } from '@/lib/app-url'
+import { appPath, appUrl } from '@/lib/app-url'
+import { InviteLinkCard } from '@/components/admin/invite-link-card'
+import { countInviteJoins, getOrCreateClubInviteToken, inviteJoinPath } from '@/lib/club-invite'
 import { loadBookingSettings } from '@/lib/booking-settings-store'
 import { isClubRole } from '@/lib/portal-auth'
 import { getAuthUser, getSessionProfile } from '@/lib/session'
@@ -16,7 +18,7 @@ export default async function MyClubPage() {
   const clubId = await getDefaultClubIdForAdmin()
   const db = createAdminClient()
 
-  const [{ data: club, error: clubError }, { data: locations }, settings, comedianCard, spotTypes] = await Promise.all([
+  const [{ data: club, error: clubError }, { data: locations }, settings, comedianCard, spotTypes, invite] = await Promise.all([
     db
       .from('clubs')
       .select('id, name, slug, description, logo_url, city, currency, lineup_deadline_days, lineup_reminder_default, contact_email, contact_phone, support_email, country')
@@ -31,6 +33,12 @@ export default async function MyClubPage() {
     loadBookingSettings(db),
     loadComedianCard(),
     getClubSpotTypes(db, clubId),
+    // Samme lenke som på My comedians (ClickUp «My Club»). Feiler den, vises
+    // siden uten kortet.
+    Promise.all([getOrCreateClubInviteToken(db, clubId), countInviteJoins(db, clubId)]).catch((error) => {
+      console.error('[Invite] Could not load invite link:', error)
+      return null
+    }),
   ])
 
   if (clubError || !club) {
@@ -63,6 +71,11 @@ export default async function MyClubPage() {
           clubUrl={`${origin}/clubs/${club.slug}`}
           defaultLineupDeadlineDays={settings.lineup_deadline_days}
         />
+        {invite && (
+          <div className="mt-8">
+            <InviteLinkCard url={appPath(inviteJoinPath(invite[0]))} joined={invite[1]} />
+          </div>
+        )}
         <div className="mt-8">
           <SpotTypesEditor types={spotTypes} />
         </div>

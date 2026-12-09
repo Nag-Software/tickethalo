@@ -4,7 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getClubAccess, getDefaultClubIdForAdmin } from '@/lib/club-auth'
-import { saveClubArtistReview, type ClubArtistReview } from '@/lib/club-artist-profile'
+import { isClubBookingType, saveClubArtistReview, type ClubArtistReview } from '@/lib/club-artist-profile'
 import { clubRoleValues } from '@/lib/artist-roles'
 import { getClubSpotTypes } from '@/lib/spot-types-data'
 import { customSpotTypeNames } from '@/lib/spot-types'
@@ -38,9 +38,8 @@ async function assertAdmin() {
  * mene ulikt om hvem som er headliner, og et flagg hos én skal ikke skjule
  * komikeren for de andre.
  *
- * Skriver bare feltene skjemaet faktisk sendte — siden har to skjemaer mot
- * denne handlingen (bookingprofil og flagg), og et flaggbytte skal ikke tømme
- * roller og notater fordi de ikke sto i det skjemaet.
+ * Skriver bare feltene skjemaet faktisk sendte, så et skjema som bare har
+ * noen av feltene ikke tømmer resten.
  */
 export async function saveClubArtistReviewAction(formData: FormData) {
   await assertAdmin()
@@ -74,23 +73,21 @@ export async function saveClubArtistReviewAction(formData: FormData) {
     patch.admin_notes = (formData.get('admin_notes') as string) || null
   }
 
-  if (formData.has('is_flagged')) {
-    const flagged = formData.get('is_flagged') === 'true'
-    patch.is_flagged = flagged
-    patch.flag_reason = (formData.get('flag_reason') as string) || null
-    patch.flagged_at = flagged ? new Date().toISOString() : null
+  if (formData.has('booking_type')) {
+    const value = formData.get('booking_type')
+    if (isClubBookingType(value)) patch.booking_type = value
   }
 
   await saveClubArtistReview(db, clubId, artistId, patch)
 
-  // Rolle, energi, nivå og flagg avgjør hvilke plasser komikeren matcher. Endres
+  // Rolle, energi, nivå og fast/gjest avgjør hvilke plasser komikeren matcher. Endres
   // de, har klubbens show en ny kandidatliste — eller én kandidat mindre,
   // og da skal motoren trekke tilbudene hens.
   if (
     patch.category !== undefined
     || patch.admin_energy_level !== undefined
-    || patch.is_flagged !== undefined
     || patch.skill_level_override !== undefined
+    || patch.booking_type !== undefined
   ) {
     runAfterResponse(`club-review-${artistId}`, async () => {
       await runAutomaticBookingForClub(clubId)

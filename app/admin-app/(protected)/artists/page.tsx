@@ -12,8 +12,8 @@ import { artistReadinessBlockers, READINESS_BLOCKER_LABELS } from '@/lib/artist-
 import { clubArtistRoster } from '@/lib/club-artist-profile'
 import { clubRoleNames } from '@/lib/artist-roles'
 import { shouldBypassImageOptimization } from '@/lib/utils'
-import { ArtistEnergyBadge, ArtistStatusBadge, FlaggedBadge } from '@/components/admin/artist-badges'
-import type { ArtistStatus } from '@/types/database'
+import { ArtistEnergyBadge, ArtistStatusBadge, GuestBadge } from '@/components/admin/artist-badges'
+import type { ArtistStatus, ClubBookingType } from '@/types/database'
 
 /**
  * Komikerlista i klubbadmin.
@@ -29,10 +29,14 @@ import type { ArtistStatus } from '@/types/database'
  * fra plattformen fordi én klubb er ferdig med hen.
  */
 
-type ArtistFilter = 'all' | 'approved' | 'suspended' | 'not_ready'
+type ArtistFilter = 'all' | 'regular' | 'guest' | 'approved' | 'suspended' | 'not_ready'
 
+// Regulars og Guests (migrasjon 103) står rett etter All: det er dem
+// klubben skiller på til daglig. Resten er statusene som fantes fra før.
 const FILTERS: { value: ArtistFilter; label: string }[] = [
   { value: 'all', label: 'All' },
+  { value: 'regular', label: 'Regulars' },
+  { value: 'guest', label: 'Guests' },
   { value: 'approved', label: 'Approved' },
   { value: 'suspended', label: 'Suspended' },
   { value: 'not_ready', label: 'Not ready' },
@@ -52,7 +56,7 @@ export default async function ArtistsPage({
   const filter = toFilter(params.filter)
   const clubId = await getDefaultClubIdForAdmin()
 
-  // Komikerne og klubbens vurdering av dem — roller, energi og flagg ligger på
+  // Komikerne og klubbens vurdering av dem — roller, energi og fast/gjest ligger på
   // koblingen, ikke på komikeren — kommer i én runde, søket medregnet. Se
   // `clubArtistRoster`.
   const db = createAdminClient()
@@ -74,9 +78,14 @@ export default async function ArtistsPage({
     blockers: artistReadinessBlockers({ status: artist.status, category: review.category }),
   }))
   const matchesFilter = (
-    { artist, blockers }: { artist: { status: ArtistStatus }; blockers: unknown[] },
+    { artist, review, blockers }: {
+      artist: { status: ArtistStatus }
+      review: { booking_type: ClubBookingType }
+      blockers: unknown[]
+    },
     value: ArtistFilter,
   ) => {
+    if (value === 'regular' || value === 'guest') return review.booking_type === value
     if (value === 'approved') return artist.status === 'approved'
     // Ingen godkjenningskø lenger — det som er verdt å skille ut er dem
     // superadmin har tatt ut av plattformen.
@@ -100,11 +109,11 @@ export default async function ArtistsPage({
 
   return (
     <div>
-      <AdminHeader title="Comedians" description={`${rows.length} ${rows.length === 1 ? 'comedian' : 'comedians'}`} />
+      <AdminHeader title="My comedians" description={`${rows.length} ${rows.length === 1 ? 'comedian' : 'comedians'}`} />
 
       <div className="flex max-w-6xl mx-auto flex-col gap-5 p-6">
         <div>
-          <h2 className="text-3xl font-bold tracking-tight">Comedians</h2>
+          <h2 className="text-3xl font-bold tracking-tight">My comedians</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {rows.length} {rows.length === 1 ? 'comedian' : 'comedians'}
             {counts.suspended > 0 && ` · ${counts.suspended} suspended`}
@@ -223,7 +232,7 @@ export default async function ArtistsPage({
                       </td>
                       <td className="relative px-5 py-3">
                         <ArtistStatusBadge status={artist.status} />
-                        {review.is_flagged && <span className="ml-1"><FlaggedBadge /></span>}
+                        {review.booking_type === 'guest' && <span className="ml-1"><GuestBadge /></span>}
                         <RowLink href={href} />
                       </td>
                       <td className="relative px-5 py-3">
