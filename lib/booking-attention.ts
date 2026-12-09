@@ -231,7 +231,7 @@ export function bookingAttention({ shows, settings, now = new Date() }: Attentio
     }
 
     // ── En komiker er tatt ut, og bookeren har ikke valgt ────────────────
-    //
+    // 
     // «Remove» starter ikke lenger en ny runde av seg selv. Lukker bookeren
     // spørsmålet uten å velge, står plassen tom til noen ser den her.
     const pausedSpots = openSpots.filter((req) => req.rebookPaused && req.pendingManual === 0)

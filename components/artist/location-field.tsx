@@ -1,8 +1,14 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Check, ChevronDown, LoaderCircle, MapPin, Navigation } from 'lucide-react'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Check, ChevronDown, MapPin } from 'lucide-react'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+  DialogTrigger,
+} from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
 import {
   COUNTRIES,
@@ -11,7 +17,6 @@ import {
   foldName,
   lookupCountry,
   lookupPlace,
-  nearestPlace,
   searchPlaces,
   type CountryCode,
   type Place,
@@ -30,12 +35,6 @@ const STARTER_PLACES: Place[] = ['Oslo', 'Bergen', 'Trondheim', 'Stockholm', 'K�
   .map((name) => lookupPlace(name))
   .filter((place): place is Place => Boolean(place))
 
-/**
- * «Finn meg» godtar bare en by innen denne avstanden. Lenger unna er
- * nærmeste kjente by ikke der man bor — da er det bedre å søke.
- */
-const MAX_LOCATE_KM = 100
-
 const FEATURED_COUNTRIES = FEATURED_COUNTRY_CODES.flatMap((code) => lookupCountry(code) ?? [])
 
 /** Ingen rad er markert før man har skrevet noe — se `onKeyDown`. */
@@ -50,9 +49,8 @@ const NO_ROW = -1
  * for enda et sett props på den andre.
  *
  * Rask fordi den må være det: `PLACES` er en lokal tabell på ~120 byer, så
- * hvert tastetrykk er et array-søk i minnet — ingen nettverkskall, ingen
- * debounce, ingen ventetid. Geolokasjon er det eneste som tar tid, og den er
- * frivillig.
+ * hvert tastetrykk er et array-søk i minnet — ingen nettverkskall eller
+ * debounce mens man søker. Landforslaget hentes én gang fra IP-geo-headeren.
  */
 export function LocationField({
   value,
@@ -65,26 +63,53 @@ export function LocationField({
 }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
-  const [status, setStatus] = useState<'idle' | 'locating' | 'failed'>('idle')
+  const [detectedCountry, setDetectedCountry] = useState<CountryCode | null>(null)
   const [activeIndex, setActiveIndex] = useState(NO_ROW)
+  const [showScrollIndicator, setShowScrollIndicator] = useState(false)
   const [pickCountry, setPickCountry] = useState(false)
   /** Landet valgt i lista, før det bekreftes — se «Use» under. */
   const [otherCountry, setOtherCountry] = useState('')
   const listRef = useRef<HTMLDivElement>(null)
 
-  const aliveRef = useRef(true)
   useEffect(() => {
-    aliveRef.current = true
-    return () => {
-      aliveRef.current = false
-    }
+    const controller = new AbortController()
+
+    void fetch('/api/geo/country', { signal: controller.signal })
+      .then(async (response) => {
+        if (!response.ok) throw new Error(`Country lookup failed (${response.status})`)
+        const data: unknown = await response.json()
+        const country =
+          typeof data === 'object' && data !== null && 'country' in data ? data.country : null
+        if (!controller.signal.aborted) {
+          setDetectedCountry(typeof country === 'string' ? lookupCountry(country)?.code ?? null : null)
+        }
+      })
+      .catch((error: unknown) => {
+        if (controller.signal.aborted) return
+        console.error('[LocationField] Could not detect visitor country:', error)
+        setDetectedCountry(null)
+      })
+
+    return () => controller.abort()
   }, [])
 
-  // Uten søk vises et kort utvalg, ikke alle 120 — en liste du må scrolle
-  // gjennom er ikke et bedre startpunkt enn å begynne å skrive.
+  // Vis byene i IP-landet først, deretter resten. PLACES er sortert med de
+  // største byene først innen hvert land.
   const rows = useMemo<Place[]>(
-    () => (query.trim() ? searchPlaces(query, PLACES, 8) : STARTER_PLACES),
-    [query]
+    () => {
+      const rankedPlaces = detectedCountry
+        ? [
+            ...PLACES.filter((place) => place.country === detectedCountry),
+            ...PLACES.filter((place) => place.country !== detectedCountry),
+          ]
+        : [
+            ...STARTER_PLACES,
+            ...PLACES.filter((place) => !STARTER_PLACES.includes(place)),
+          ]
+
+      return query.trim() ? searchPlaces(query, rankedPlaces, 8) : rankedPlaces
+    },
+    [detectedCountry, query]
   )
 
   // Treffet øverst er markert mens man skriver, så Enter tar det. Uten søk
@@ -100,7 +125,6 @@ export function LocationField({
     setOpen(next)
     if (!next) {
       setQuery('')
-      setStatus('idle')
       setActiveIndex(NO_ROW)
       setPickCountry(false)
       setOtherCountry('')
@@ -118,34 +142,6 @@ export function LocationField({
     if (!city) return
     onChange({ city, country })
     onOpenChange(false)
-  }
-
-  const locate = () => {
-    if (typeof navigator === 'undefined' || !navigator.geolocation) {
-      setStatus('failed')
-      return
-    }
-
-    setStatus('locating')
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        if (!aliveRef.current) return
-        const place = nearestPlace(
-          { lat: position.coords.latitude, lon: position.coords.longitude },
-          PLACES,
-          MAX_LOCATE_KM
-        )
-        setStatus('idle')
-        if (place) select(place)
-        else setStatus('failed')
-      },
-      () => {
-        if (!aliveRef.current) return
-        setStatus('failed')
-      },
-      // Bynivå holder, og den billige varianten er mye raskere.
-      { enableHighAccuracy: false, timeout: 10_000, maximumAge: 300_000 }
-    )
   }
 
   const onKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
@@ -168,6 +164,18 @@ export function LocationField({
     listRef.current?.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' })
   }, [activeIndex])
 
+  useEffect(() => {
+    const list = listRef.current
+    setShowScrollIndicator(
+      Boolean(list && list.scrollTop + list.clientHeight < list.scrollHeight)
+    )
+  }, [open, rows])
+
+  const onListScroll = (event: React.UIEvent<HTMLDivElement>) => {
+    const list = event.currentTarget
+    setShowScrollIndicator(list.scrollTop + list.clientHeight < list.scrollHeight)
+  }
+
   const countryName = value ? lookupCountry(value.country)?.name ?? value.country : null
 
   return (
@@ -176,8 +184,8 @@ export function LocationField({
       <input type="hidden" name="city" value={value?.city ?? ''} />
       <input type="hidden" name="country" value={value?.country ?? ''} />
 
-      <Popover open={open} onOpenChange={onOpenChange}>
-        <PopoverTrigger asChild>
+      <Dialog open={open} onOpenChange={onOpenChange}>
+        <DialogTrigger asChild>
           <button
             id={id}
             type="button"
@@ -197,19 +205,19 @@ export function LocationField({
               aria-hidden
             />
           </button>
-        </PopoverTrigger>
+        </DialogTrigger>
 
-        <PopoverContent
-          align="start"
-          sideOffset={8}
-          collisionPadding={12}
-          className="flex max-h-[var(--radix-popover-content-available-height)] w-[min(22rem,calc(100vw-2rem))] flex-col gap-3 overflow-hidden rounded-2xl bg-[var(--ev-bg)] p-4 text-[var(--ev-text)] ring-1 ring-[var(--ev-line-strong)]"
-          style={{ zIndex: 100 }}
+        <DialogContent
+          showCloseButton
+          className="top-[43%] flex max-h-[calc(100dvh-2rem)] w-[min(20rem,calc(100vw-2rem))] max-w-none flex-col gap-2 overflow-hidden rounded-2xl bg-[var(--ev-bg)] p-3 text-[var(--ev-text)] ring-1 ring-[var(--ev-line-strong)]"
         >
+          <DialogTitle className="text-[14px] font-semibold">Choose a city</DialogTitle>
+          <DialogDescription className="sr-only">
+            Search for a city or select one from the list. Cities in your country appear first.
+          </DialogDescription>
           <label htmlFor={`${id}-search`} className="sr-only">
             Search for a city
           </label>
-          {/* 16px: alt mindre får iOS Safari til å zoome inn ved fokus. */}
           <input
             id={`${id}-search`}
             type="text"
@@ -218,66 +226,71 @@ export function LocationField({
             aria-controls={`${id}-results`}
             aria-autocomplete="list"
             autoComplete="off"
-            placeholder="Search for a city..."
+            placeholder="Search by city..."
             value={query}
             onChange={(event) => onQueryChange(event.target.value)}
             onKeyDown={onKeyDown}
-            className="h-12 w-full shrink-0 rounded-xl bg-transparent px-4 text-[15px] outline-none ring-2 ring-inset ring-[var(--ev-line)] transition-[box-shadow] placeholder:text-[var(--ev-faint)] focus:ring-[var(--ev-accent-fill)]"
+            className="h-10 w-full shrink-0 rounded-xl bg-transparent px-3 text-[16px] outline-none ring-2 ring-inset ring-[var(--ev-line)] transition-[box-shadow] placeholder:text-[var(--ev-faint)] focus:ring-[var(--ev-accent-fill)] sm:text-[14px]"
           />
 
           {rows.length > 0 && (
-            <div
-              id={`${id}-results`}
-              ref={listRef}
-              role="listbox"
-              aria-label="Cities"
-              className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1"
-            >
-              {rows.map((place, index) => {
-                const active = index === activeIndex
-                const selected =
-                  value != null &&
-                  foldName(value.city) === foldName(place.name) &&
-                  value.country === place.country
+            <div className="relative">
+              <div
+                id={`${id}-results`}
+                ref={listRef}
+                role="listbox"
+                aria-label="Cities"
+                onScroll={onListScroll}
+                className="max-h-56 overflow-y-auto rounded-xl pr-1 [scrollbar-color:var(--ev-line-strong)_var(--ev-card)] [scrollbar-width:thin]"
+              >
+                {rows.map((place, index) => {
+                  const active = index === activeIndex
+                  const selected =
+                    value != null &&
+                    foldName(value.city) === foldName(place.name) &&
+                    value.country === place.country
 
-                return (
-                  <button
-                    key={`${place.country}:${place.name}`}
-                    type="button"
-                    role="option"
-                    aria-selected={selected}
-                    data-active={active}
-                    onMouseEnter={() => setActiveIndex(index)}
-                    onClick={() => select(place)}
-                    className={cn(
-                      'flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left transition-colors',
-                      active ? 'bg-[var(--ev-card-hover)]' : 'bg-transparent'
-                    )}
-                  >
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[14px] font-medium">{place.name}</span>
-                      <span className="block truncate text-[12px] text-[var(--ev-faint)]">
-                        {place.region} · {lookupCountry(place.country)?.name ?? place.country}
+                  return (
+                    <button
+                      key={`${place.country}:${place.name}`}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      data-active={active}
+                      onMouseEnter={() => setActiveIndex(index)}
+                      onClick={() => select(place)}
+                      className={cn(
+                        'flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors',
+                        active ? 'bg-[var(--ev-card-hover)]' : 'bg-transparent'
+                      )}
+                    >
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-[13px] font-medium">{place.name}</span>
+                        <span className="block truncate text-[11px] text-[var(--ev-faint)]">
+                          {place.region} · {lookupCountry(place.country)?.name ?? place.country}
+                        </span>
                       </span>
-                    </span>
-                    {selected && <Check className="size-4 shrink-0 text-[var(--ev-accent)]" aria-hidden />}
-                  </button>
-                )
-              })}
+                      {selected && <Check className="size-4 shrink-0 text-[var(--ev-accent)]" aria-hidden />}
+                    </button>
+                  )
+                })}
+              </div>
+              {showScrollIndicator && (
+                <span
+                  aria-hidden
+                  className="pointer-events-none absolute bottom-1 right-1 rounded-full bg-[var(--ev-bg)]/95 p-1 text-[var(--ev-muted)] shadow-sm ring-1 ring-[var(--ev-line)]"
+                >
+                  <ChevronDown className="size-3" />
+                </span>
+              )}
             </div>
-          )}
-
-          {!query.trim() && (
-            <p className="px-1 text-[12px] text-[var(--ev-faint)]">
-              Type your city. If it is not in the list, you can still use it and pick your country.
-            </p>
           )}
 
           {query.trim() && rows.length > 0 && !pickCountry && (
             <button
               type="button"
               onClick={() => setPickCountry(true)}
-              className="cursor-pointer self-start px-1 text-[12px] text-[var(--ev-muted)] underline underline-offset-2 hover:text-[var(--ev-text)]"
+              className="cursor-pointer self-start px-1 text-[11px] text-[var(--ev-muted)] underline underline-offset-2 hover:text-[var(--ev-text)]"
             >
               My city isn&apos;t listed
             </button>
@@ -285,7 +298,7 @@ export function LocationField({
 
           {query.trim() && (rows.length === 0 || pickCountry) && (
             <div className="grid shrink-0 gap-2 px-1">
-              <p className="text-[12px] text-[var(--ev-muted)]">
+              <p className="text-[11px] text-[var(--ev-muted)]">
                 {`Use “${query.trim()}” and pick the country it's in:`}
               </p>
               <div className="flex flex-wrap gap-1.5">
@@ -294,7 +307,7 @@ export function LocationField({
                     key={country.code}
                     type="button"
                     onClick={() => selectUnlisted(country.code)}
-                    className="cursor-pointer rounded-full px-2.5 py-1 text-[12px] ring-1 ring-inset ring-[var(--ev-line)] transition-colors hover:bg-[var(--ev-card-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ev-accent-fill)]"
+                    className="cursor-pointer rounded-full px-2.5 py-1 text-[11px] ring-1 ring-inset ring-[var(--ev-line)] transition-colors hover:bg-[var(--ev-card-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ev-accent-fill)]"
                   >
                     {country.name}
                   </button>
@@ -338,34 +351,8 @@ export function LocationField({
               </div>
             </div>
           )}
-
-          <div className="flex items-center gap-3" aria-hidden>
-            <span className="h-px flex-1 bg-[var(--ev-line)]" />
-            <span className="text-[13px] text-[var(--ev-faint)]">or</span>
-            <span className="h-px flex-1 bg-[var(--ev-line)]" />
-          </div>
-
-          <button
-            type="button"
-            onClick={locate}
-            disabled={status === 'locating'}
-            className="inline-flex h-11 w-full cursor-pointer items-center justify-center gap-2.5 rounded-xl text-[15px] font-medium ring-1 ring-inset ring-[var(--ev-line-strong)] transition-colors hover:bg-[var(--ev-card)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--ev-accent-fill)] disabled:cursor-not-allowed disabled:opacity-70"
-          >
-            {status === 'locating' ? (
-              <LoaderCircle className="size-4 animate-spin" aria-hidden />
-            ) : (
-              <Navigation className="size-4" aria-hidden />
-            )}
-            {status === 'locating' ? 'Finding you...' : 'Find my location'}
-          </button>
-
-          {status === 'failed' && (
-            <p className="px-1 text-[13px] text-[var(--ev-accent)]">
-              Could not find a city near you. Search for your city instead.
-            </p>
-          )}
-        </PopoverContent>
-      </Popover>
+        </DialogContent>
+      </Dialog>
     </>
   )
 }

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react'
-import { beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { LocationField } from '@/components/artist/location-field'
 
 function renderField() {
@@ -10,6 +10,20 @@ function renderField() {
 }
 
 describe('location field', () => {
+  beforeEach(() => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ country: null }),
+      })
+    )
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
   beforeAll(() => {
     // Radix måler popoveren med ResizeObserver, som jsdom ikke har.
     globalThis.ResizeObserver ??= class {
@@ -33,11 +47,27 @@ describe('location field', () => {
     expect(onChange).toHaveBeenCalledWith({ city: 'Stockholm', country: 'SE' })
   })
 
-  it('goes to the last starter row on ArrowUp from nothing highlighted', () => {
+  it('goes to the last city on ArrowUp from nothing highlighted', () => {
     const { onChange, search } = renderField()
     fireEvent.keyDown(search, { key: 'ArrowUp' })
     fireEvent.keyDown(search, { key: 'Enter' })
-    expect(onChange).toHaveBeenCalledWith({ city: 'London', country: 'GB' })
+    expect(onChange).toHaveBeenCalledWith({ city: 'Austin', country: 'US' })
+  })
+
+  it('shows the detected country’s cities first and removes GPS location lookup', async () => {
+    vi.mocked(fetch).mockResolvedValue({
+      ok: true,
+      json: async () => ({ country: 'SE' }),
+    } as Response)
+    const { search } = renderField()
+
+    await screen.findByRole('option', { name: /Uppsala/ })
+    const options = screen.getAllByRole('option')
+
+    expect(options[0]).toHaveTextContent('Stockholm')
+    expect(options[1]).toHaveTextContent('Göteborg')
+    expect(screen.queryByRole('button', { name: 'Find my location' })).not.toBeInTheDocument()
+    expect(search).toBeInTheDocument()
   })
 
   it('keeps an unlisted city and saves the country only when confirmed', () => {

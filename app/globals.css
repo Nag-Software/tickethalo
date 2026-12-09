@@ -348,3 +348,23 @@
   text-decoration: underline;
   text-underline-offset: 3px;
 }
+
+/* ─────────────────────────────────────────────────────────────
+   Ingen zoom når man trykker i et felt på mobil
+
+   iOS Safari (og Chrome på iOS, som bruker samme motor) zoomer inn på
+   et felt med mindre enn 16px skrift, og siden glir da sidelengs. Mange
+   felter her har text-sm (14px), og shadcn-feltene går til text-sm fra
+   md og oppover, som treffer iPad. Med berøringsskjerm får derfor alle
+   felter 16px. Utenfor lag og med !important vinner regelen over både
+   Tailwind-klasser og inline-stil, så et nytt felt kan ikke bryte den.
+   Desktop med mus beholder størrelsene sine.
+   ───────────────────────────────────────────────────────────── */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']):not([type='file']),
+  textarea,
+  select,
+  [contenteditable]:not([contenteditable='false']) {
+    font-size: 16px !important;
+  }
+}
