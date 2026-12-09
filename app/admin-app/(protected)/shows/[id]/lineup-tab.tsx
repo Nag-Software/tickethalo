@@ -174,7 +174,7 @@ function requirementSummary(requirement: Requirement, currency: string) {
     `Energy ${ENERGY_LABELS[requirement.energy_level] ?? requirement.energy_level}`,
     `Gender ${GENDER_LABELS[requirement.required_gender] ?? requirement.required_gender}`,
     ...(requirement.min_skill && requirement.min_skill > 1
-      ? [`Skill ${skillRequirementLabel(requirement.min_skill)}`]
+      ? [`Min. skill ${skillRequirementLabel(requirement.min_skill)}`]
       : []),
     ...(formatDuration(requirement.duration_minutes) ? [`Duration ${formatDuration(requirement.duration_minutes)}`] : []),
     fee,

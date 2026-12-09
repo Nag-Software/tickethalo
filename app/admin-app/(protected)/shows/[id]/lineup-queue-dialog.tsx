@@ -480,7 +480,7 @@ function SpotQueue({
   const [adding, setAdding] = React.useState(false)
 
   // 1 slipper alle inn, så her står det rett ut.
-  const criterion = spot.minSkillLevel && spot.minSkillLevel > 1 ? `Skill ${skillRequirementLabel(spot.minSkillLevel)}` : 'Any skill level'
+  const criterion = spot.minSkillLevel && spot.minSkillLevel > 1 ? `Min. skill ${skillRequirementLabel(spot.minSkillLevel)}` : 'Any skill level'
   // En pauset plass kan ordnes før bookeren velger «Auto-book new» — det er
   // nettopp da køen betyr noe.
   // En plass som ikke er startet, er ikke med i det som lagres (`activeSpots`),

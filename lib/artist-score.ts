@@ -115,7 +115,8 @@ export function formatScore(score: number | null | undefined): string {
  * klubben setter det tilbake til Auto. Bruk `effectiveSkillLevel` overalt
  * nivået vises eller sjekkes.
  *
- * Gamle Low / Medium / High ble 3 / 4 / 5 (migrasjon 104).
+ * Gamle Low / Medium / High ble 3 / 4 / 5 på komikerne (migrasjon 104). Som
+ * krav på en plass ble Medium 3 og High 5 (migrasjon 105).
  */
 
 export const SKILL_LEVELS: SkillLevel[] = [1, 2, 3, 4, 5, 6]
@@ -151,9 +152,12 @@ export function skillLevelLabel(level: SkillLevel): string {
   return String(level)
 }
 
-/** Minstekravet på en plass, slik bookeren velger og leser det. */
+/**
+ * Minstekravet på en plass, slik bookeren velger og leser det: bare tallet.
+ * Feltet heter «Min. skill», så «eller høyere» ligger i navnet.
+ */
 export function skillRequirementLabel(level: SkillLevel): string {
-  return level === 6 ? '6' : `${level} or higher`
+  return String(level)
 }
 
 export function skillLevelFromScore(score: number | null | undefined): SkillLevel {

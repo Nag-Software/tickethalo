@@ -111,10 +111,8 @@ describe('skill level fra scoren', () => {
     expect(meetsSkillLevel(9, 6)).toBe(true)
   })
 
-  it('navngir minstekravet som «tallet eller høyere»', () => {
-    expect(SKILL_LEVELS.map(skillRequirementLabel)).toEqual([
-      '1 or higher', '2 or higher', '3 or higher', '4 or higher', '5 or higher', '6',
-    ])
+  it('navngir minstekravet med bare tallet', () => {
+    expect(SKILL_LEVELS.map(skillRequirementLabel)).toEqual(['1', '2', '3', '4', '5', '6'])
   })
 
   it('leser tallet fra skjemaet og databasen, og ingenting annet', () => {

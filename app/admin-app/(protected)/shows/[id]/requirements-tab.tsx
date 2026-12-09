@@ -908,9 +908,9 @@ export function RequirementsTab({
                       </Select>
                     </InlineField>
 
-                    <InlineField label="Skill">
+                    <InlineField label="Min. skill">
                       <Select value={state.min_skill} onValueChange={(value) => updateField(req.id, 'min_skill', value)}>
-                        <SelectTrigger aria-label="Skill" className={INLINE_TRIGGER_CLASS}>
+                        <SelectTrigger aria-label="Min. skill" className={INLINE_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>
                         <SelectContent>
