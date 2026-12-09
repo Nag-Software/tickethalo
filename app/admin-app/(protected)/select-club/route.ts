@@ -23,6 +23,13 @@ export async function GET(request: Request) {
   }
 
   const response = NextResponse.redirect(new URL(nextPath, origin), 303)
+
+  // En forhåndshenting er ikke et valg. Lenkene hit er vanlige <a>, men skulle
+  // noen bli en <Link> igjen, skal det ikke bytte klubb bare av å vises.
+  if (request.headers.get('next-router-prefetch') || request.headers.get('next-router-segment-prefetch')) {
+    return response
+  }
+
   response.cookies.set(ADMIN_APP_CLUB_COOKIE, validClub.id, {
     path: '/admin-app',
     httpOnly: true,

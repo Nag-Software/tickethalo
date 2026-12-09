@@ -116,10 +116,12 @@ export default async function ClubDetailPage({
           <>
             {/* Setter klubben i klubbvelgeren og åpner portalen som den klubben. */}
             <Button asChild variant="outline" size="sm">
-              <Link href={`/admin-app/select-club?club=${club.id}&next=${encodeURIComponent('/admin-app/shows')}`}>
+              {/* Vanlig <a>: <Link> ville forhåndshentet route handleren og
+                  byttet klubb bare ved å vise denne siden. */}
+              <a href={`/admin-app/select-club?club=${club.id}&next=${encodeURIComponent('/admin-app/shows')}`}>
                 <ExternalLink className="size-4" />
                 Open in club portal
-              </Link>
+              </a>
             </Button>
             <Button asChild variant="ghost" size="sm">
               <Link href={`/clubs/${club.slug}`} target="_blank">Public page</Link>

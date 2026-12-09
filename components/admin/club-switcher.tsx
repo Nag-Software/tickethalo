@@ -1,6 +1,5 @@
 'use client'
 
-import Link from 'next/link'
 import Image from 'next/image'
 import { usePathname } from 'next/navigation'
 import { Check, ChevronsUpDown } from 'lucide-react'
@@ -93,7 +92,12 @@ export function ClubSwitcher({ clubs, selectedClubId }: ClubSwitcherProps) {
             <DropdownMenuLabel className="text-xs text-muted-foreground">Select club</DropdownMenuLabel>
             {clubs.map((club) => (
               <DropdownMenuItem key={club.id} asChild>
-                <Link href={`/admin-app/select-club?club=${club.id}&next=${encodeURIComponent(nextPath)}`} className="flex items-center gap-2 p-2">
+                {/* Vanlig <a>, ikke <Link>: select-club er en route handler som
+                    setter klubb-cookien, og <Link> forhåndshenter alle lenkene
+                    når menyen åpnes — da satte hver klubb cookien, og den siste
+                    vant. Full navigasjon tømmer også router-cachen, så sidene
+                    ikke viser data fra forrige klubb. */}
+                <a href={`/admin-app/select-club?club=${club.id}&next=${encodeURIComponent(nextPath)}`} className="flex items-center gap-2 p-2">
                   <div className="flex size-6 items-center justify-center rounded-md border overflow-hidden bg-zinc-100">
                     {club.logo_url ? (
                       <Image src={club.logo_url} alt="" width={24} height={24} className="h-full w-full object-cover" />
@@ -106,7 +110,7 @@ export function ClubSwitcher({ clubs, selectedClubId }: ClubSwitcherProps) {
                     <span className="truncate text-xs text-muted-foreground">{club.city ?? 'No city'}</span>
                   </div>
                   <Check className={cn('size-4', selectedClubId === club.id ? 'opacity-100' : 'opacity-0')} />
-                </Link>
+                </a>
               </DropdownMenuItem>
             ))}
           </DropdownMenuContent>
