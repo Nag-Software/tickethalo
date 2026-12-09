@@ -13,7 +13,7 @@ import { clubArtistRoster } from '@/lib/club-artist-profile'
 import { clubRoleNames } from '@/lib/artist-roles'
 import { shouldBypassImageOptimization } from '@/lib/utils'
 import { ArtistEnergyBadge, ArtistStatusBadge, GuestBadge } from '@/components/admin/artist-badges'
-import type { ArtistStatus, ClubBookingType } from '@/types/database'
+import type { ClubBookingType } from '@/types/database'
 
 /**
  * Komikerlista i klubbadmin.
@@ -29,17 +29,14 @@ import type { ArtistStatus, ClubBookingType } from '@/types/database'
  * fra plattformen fordi én klubb er ferdig med hen.
  */
 
-type ArtistFilter = 'all' | 'regular' | 'guest' | 'approved' | 'suspended' | 'not_ready'
+type ArtistFilter = 'all' | 'regular' | 'guest'
 
-// Regulars og Guests (migrasjon 103) står rett etter All: det er dem
-// klubben skiller på til daglig. Resten er statusene som fantes fra før.
+// Bare fast komiker eller gjest (migrasjon 103) — det klubben skiller på til
+// daglig. Status og «ikke klar» står fortsatt på hver rad.
 const FILTERS: { value: ArtistFilter; label: string }[] = [
   { value: 'all', label: 'All' },
   { value: 'regular', label: 'Regulars' },
   { value: 'guest', label: 'Guests' },
-  { value: 'approved', label: 'Approved' },
-  { value: 'suspended', label: 'Suspended' },
-  { value: 'not_ready', label: 'Not ready' },
 ]
 
 const PAGE_SIZE = 25
@@ -78,19 +75,10 @@ export default async function ArtistsPage({
     blockers: artistReadinessBlockers({ status: artist.status, category: review.category }),
   }))
   const matchesFilter = (
-    { artist, review, blockers }: {
-      artist: { status: ArtistStatus }
-      review: { booking_type: ClubBookingType }
-      blockers: unknown[]
-    },
+    { review }: { review: { booking_type: ClubBookingType } },
     value: ArtistFilter,
   ) => {
     if (value === 'regular' || value === 'guest') return review.booking_type === value
-    if (value === 'approved') return artist.status === 'approved'
-    // Ingen godkjenningskø lenger — det som er verdt å skille ut er dem
-    // superadmin har tatt ut av plattformen.
-    if (value === 'suspended') return artist.status === 'inactive' || artist.status === 'rejected'
-    if (value === 'not_ready') return blockers.length > 0
     return true
   }
 
@@ -116,7 +104,6 @@ export default async function ArtistsPage({
           <h2 className="text-3xl font-bold tracking-tight">My comedians</h2>
           <p className="mt-1 text-sm text-muted-foreground">
             {rows.length} {rows.length === 1 ? 'comedian' : 'comedians'}
-            {counts.suspended > 0 && ` · ${counts.suspended} suspended`}
           </p>
         </div>
 
@@ -169,9 +156,7 @@ export default async function ArtistsPage({
                   className={`text-xs tabular-nums ${
                     active
                       ? 'text-white/70'
-                      : option.value === 'not_ready' && counts.not_ready > 0
-                        ? 'text-amber-600 dark:text-amber-400'
-                        : 'text-muted-foreground/60'
+                      : 'text-muted-foreground/60'
                   }`}
                 >
                   {counts[option.value]}
@@ -258,9 +243,7 @@ export default async function ArtistsPage({
               <p>
                 {searchQuery
                   ? `No comedians match “${searchQuery}”.`
-                  : filter === 'not_ready'
-                    ? 'Every comedian is ready for booking.'
-                    : rows.length === 0
+                  : rows.length === 0
                       ? 'No comedians in your club yet.'
                       : 'No comedians here yet.'}
               </p>

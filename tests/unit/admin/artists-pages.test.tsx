@@ -96,6 +96,16 @@ describe('club comedian list', () => {
     const regularRows = [...regulars.container.querySelectorAll('tbody tr')]
     expect(regularRows).toHaveLength(1)
     expect(regularRows[0].textContent).toContain('Ada Lovelace')
+ 
+    regulars.unmount()
+  })
+
+  it('filters only on All, Regulars and Guests', async () => {
+    const { container } = render(await ArtistsPage({ searchParams: Promise.resolve({}) }))
+    const filters = [...container.querySelectorAll('a[href^="/admin-app/artists"]')]
+      .map((link) => link.textContent?.replace(/\d+$/, ''))
+      .filter((label) => ['All', 'Regulars', 'Guests', 'Approved', 'Suspended', 'Not ready'].includes(label ?? ''))
+    expect(filters).toEqual(['All', 'Regulars', 'Guests'])
   })
 
   it('passes the search to the roster query', async () => {
