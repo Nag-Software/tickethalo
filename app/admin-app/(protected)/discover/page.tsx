@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { artistProfileHref } from '@/lib/artist-profile-back'
 import { ChevronLeft, ChevronRight, MapPin, Search, X } from 'lucide-react'
 import { AdminHeader } from '@/components/admin/admin-header'
 import { DiscoverFilters, type DiscoverSort } from '@/components/admin/discover-filters'
@@ -269,7 +270,7 @@ function ArtistCard({
           />
 
           <Button variant="outline" className="text-xs sm:text-md w-full" asChild>
-            <Link href={`/admin-app/artists/${artist.id}?back=${encodeURIComponent(backHref)}`}>View full profile</Link>
+            <Link href={artistProfileHref(artist.id, backHref)}>View full profile</Link>
           </Button>
         </div>
       </CardContent>

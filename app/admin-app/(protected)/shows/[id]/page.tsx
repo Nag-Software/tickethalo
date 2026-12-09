@@ -542,6 +542,7 @@ export default async function ShowDetailPage({
         {/* ══════════════════ SUBMISSIONS ══════════════════ */}
         {tab === 'submissions' && submissionsView && (
           <SubmissionsTab
+            showId={show.id}
             view={submissionsView}
             settings={
               <ApplicationsCard

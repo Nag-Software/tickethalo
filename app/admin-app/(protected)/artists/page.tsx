@@ -10,6 +10,7 @@ import { countInviteJoins, getOrCreateClubInviteToken, inviteJoinPath } from '@/
 import { appPath } from '@/lib/app-url'
 import { artistReadinessBlockers, READINESS_BLOCKER_LABELS } from '@/lib/artist-readiness'
 import { clubArtistRoster } from '@/lib/club-artist-profile'
+import { artistProfileHref } from '@/lib/artist-profile-back'
 import { clubRoleNames } from '@/lib/artist-roles'
 import { shouldBypassImageOptimization } from '@/lib/utils'
 import { ArtistEnergyBadge, ArtistStatusBadge, GuestBadge } from '@/components/admin/artist-badges'
@@ -92,6 +93,8 @@ export default async function ArtistsPage({
 
   const pageCount = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE))
   const page = Math.min(Math.max(1, Number(params.page ?? 1) || 1), pageCount)
+  // Med filter, søk og side, så «tilbake» på profilen kommer hit igjen.
+  const listHref = buildArtistsHref({ q: searchQuery, filter, page })
   const start = (page - 1) * PAGE_SIZE
   const visible = filtered.slice(start, start + PAGE_SIZE)
 
@@ -184,7 +187,7 @@ export default async function ArtistsPage({
                   // «Ikke godkjent» står allerede i statuskolonnen. Her vises
                   // bare det som ellers ikke er synlig noe sted i tabellen.
                   const missing = blockers.filter((blocker) => blocker !== 'approval')
-                  const href = `/admin-app/artists/${artist.id}`
+                  const href = artistProfileHref(artist.id, listHref === '/admin-app/artists' ? undefined : listHref)
                   return (
                     <tr key={artist.id} className="group border-b transition-colors last:border-0 hover:bg-muted/30">
                       <td className="relative px-5 py-3">

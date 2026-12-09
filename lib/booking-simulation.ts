@@ -15,7 +15,7 @@ import { isConflicted, poolExclusion, rotationFacts, type PoolComedian, type Poo
 /** De faste reglene, i den rekkefølgen en komiker faller ut. */
 export const FIXED_RULES = [
   { key: 'not_approved', label: 'Approved on the platform', help: 'Comedians who are pending, rejected or suspended never get offers.' },
-  { key: 'flagged', label: 'Not flagged by the club', help: 'Old flags from before the flag was removed still keep the comedian out.' },
+  { key: 'needs_approval', label: 'On the club’s roster', help: 'Applicants the club has not approved yet are only booked by hand. Approving adds them to the roster.' },
   { key: 'guest', label: 'Guests only when they applied', help: 'A guest on the club’s roster is only offered a show they applied for.' },
   { key: 'unavailable', label: 'Free that date', help: 'Comedians who marked the date as busy are left out.' },
   { key: 'clash', label: 'No clash with another show', help: 'Not on another stage that evening, closer than the clash window.' },
@@ -87,7 +87,7 @@ export function firstFailingRule(
   const exclusion = poolExclusion(comedian)
   const checks: Array<[RuleKey, () => boolean]> = [
     ['not_approved', () => exclusion === 'not_approved'],
-    ['flagged', () => comedian.flagged],
+    ['needs_approval', () => exclusion === 'needs_approval'],
     ['guest', () => comedian.booking_type === 'guest' && !comedian.applied],
     ['unavailable', () => comedian.unavailable],
     ['clash', () => isConflicted(comedian, show, settings)],

@@ -7,7 +7,7 @@ type Db = ReturnType<typeof createAdminClient>
 /**
  * Klubbens vurdering av en komiker.
  *
- * Roller, energi, notater, flagg og score er klubbens mening og ligger på
+ * Roller, energi, notater, fast/gjest og score er klubbens mening og ligger på
  * `club_artists` (migrasjon 043 og 061). De samme kolonnene står fortsatt på
  * `artists`, men de er komikerens egen beskrivelse — leser man dem for å
  * avgjøre hva klubben mener, er man tilbake til én delt sannhet for alle.
@@ -15,11 +15,11 @@ type Db = ReturnType<typeof createAdminClient>
  * Derfor går alle klubbflater gjennom denne modulen.
  */
 
-const REVIEW_FIELDS = 'artist_id, category, admin_energy_level, admin_notes, is_flagged, flag_reason, flagged_at, score, skill_override, booking_type'
+const REVIEW_FIELDS = 'artist_id, category, admin_energy_level, admin_notes, score, skill_override, booking_type'
 
 export type ClubArtistReview = Pick<
   ClubArtist,
-  'category' | 'admin_energy_level' | 'admin_notes' | 'is_flagged' | 'flag_reason' | 'flagged_at' | 'score' | 'skill_override' | 'booking_type'
+  'category' | 'admin_energy_level' | 'admin_notes' | 'score' | 'skill_override' | 'booking_type'
 >
 
 /** Det en komiker har før klubben har vurdert hen. */
@@ -27,9 +27,6 @@ export const EMPTY_REVIEW: ClubArtistReview = {
   category: null,
   admin_energy_level: null,
   admin_notes: null,
-  is_flagged: false,
-  flag_reason: null,
-  flagged_at: null,
   score: NEUTRAL_SCORE,
   skill_override: null,
   booking_type: 'regular',
@@ -196,9 +193,6 @@ function toReview(row: Record<string, unknown>): ClubArtistReview {
     category: (row.category as string[] | null) ?? null,
     admin_energy_level: (row.admin_energy_level as EnergyLevel | null) ?? null,
     admin_notes: (row.admin_notes as string | null) ?? null,
-    is_flagged: Boolean(row.is_flagged),
-    flag_reason: (row.flag_reason as string | null) ?? null,
-    flagged_at: (row.flagged_at as string | null) ?? null,
     // numeric kommer som tekst fra PostgREST.
     score: row.score != null ? Number(row.score) : NEUTRAL_SCORE,
     skill_override: isSkillLevel(row.skill_override) ? row.skill_override : null,
@@ -211,21 +205,12 @@ export function isClubBookingType(value: unknown): value is ClubBookingType {
 }
 
 /**
- * Kan auto-bookeren foreslå komikeren på dette showet? En gjest bare når hen
- * har søkt på det — ellers står hen på lista for å bookes for hånd.
- */
-export function autoBookable(review: Pick<ClubArtistReview, 'booking_type'>, applied: boolean): boolean {
-  return review.booking_type !== 'guest' || applied
-}
-
-/**
  * Legger klubbens vurdering over komikerradene motoren matcher på.
  *
  * Rollene og energien som avgjør om noen passer et show-krav skal være
  * klubbens, ikke komikerens egen beskrivelse — og scoren som avgjør
- * rekkefølgen i køen, skal være den klubben selv har gitt. Komikere klubben har flagget
- * faller ut her — flagget gjelder bare denne klubben, så det kan ikke
- * filtreres i spørringen mot `artists`.
+ * rekkefølgen i køen, skal være den klubben selv har gitt. Komikere som ikke
+ * står på klubbens liste faller ut her.
  */
 export function withClubReview<T extends { id: string }>(
   artists: T[],
@@ -233,7 +218,7 @@ export function withClubReview<T extends { id: string }>(
 ): Array<T & { category: string[] | null; admin_energy_level: EnergyLevel | null; score: number; skill_override: SkillLevel | null }> {
   return artists.flatMap((artist) => {
     const review = reviews.get(artist.id)
-    if (!review || review.is_flagged) return []
+    if (!review) return []
     return [{
       ...artist,
       category: review.category,

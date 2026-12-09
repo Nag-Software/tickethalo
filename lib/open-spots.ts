@@ -96,9 +96,8 @@ export function audienceBlockReason({
   review,
 }: {
   audience: SubmissionsAudience | null
-  review: { is_flagged: boolean } | null | undefined
+  review: object | null | undefined
 }): string | null {
-  if (review?.is_flagged) return 'You cannot apply for spots at this club.'
   if ((audience ?? 'roster') === 'roster' && !review) {
     return 'This show is only open to comedians the club already works with.'
   }
@@ -287,10 +286,10 @@ export async function getOpenSpotsForArtist(artistId: string): Promise<OpenSpotS
     clubIds.length
       ? db.from('clubs').select('id, name').in('id', clubIds)
       : Promise.resolve({ data: [] as Array<{ id: string; name: string }> }),
-    // Klubbens vurdering av komikeren: avgjør både 'roster'-tilgang og flagg.
+    // Står komikeren på klubbens liste? Avgjør 'roster'-tilgangen.
     clubIds.length
-      ? db.from('club_artists').select('club_id, is_flagged').eq('artist_id', artistId).in('club_id', clubIds)
-      : Promise.resolve({ data: [] as Array<{ club_id: string; is_flagged: boolean }> }),
+      ? db.from('club_artists').select('club_id').eq('artist_id', artistId).in('club_id', clubIds)
+      : Promise.resolve({ data: [] as Array<{ club_id: string }> }),
     db.from('confirmed_spots')
       .select('show_requirement_id')
       .in('show_requirement_id', requirementIds)
@@ -467,7 +466,7 @@ export async function getClubOpenCalls(
       .eq('submissions_open', true)
       .order('lineup_position'),
     viewer
-      ? db.from('club_artists').select('is_flagged').eq('club_id', clubId).eq('artist_id', viewer.artistId).maybeSingle()
+      ? db.from('club_artists').select('club_id').eq('club_id', clubId).eq('artist_id', viewer.artistId).maybeSingle()
       : Promise.resolve({ data: null }),
   ])
 
@@ -618,7 +617,7 @@ export async function assertArtistCanApply(db: Db, artistId: string, showId: str
   if (!requirements?.length) throw new Error('This show is not open for submissions.')
 
   const { data: review } = show.club_id
-    ? await db.from('club_artists').select('is_flagged').eq('club_id', show.club_id).eq('artist_id', artistId).maybeSingle()
+    ? await db.from('club_artists').select('club_id').eq('club_id', show.club_id).eq('artist_id', artistId).maybeSingle()
     : { data: null }
 
   const blocked = audienceBlockReason({ audience: show.submissions_audience as SubmissionsAudience, review })

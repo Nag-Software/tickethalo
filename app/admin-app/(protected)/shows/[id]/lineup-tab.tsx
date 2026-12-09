@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
+import { artistProfileHref } from '@/lib/artist-profile-back'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Copy, ListOrdered, MoreVertical, Trash2 } from 'lucide-react'
@@ -996,7 +997,7 @@ export function LineupTab({
                     {/* Info */}
                     <div className="min-w-0 flex-1">
                       <Link
-                        href={`/admin-app/artists/${spot.artist_id}`}
+                        href={artistProfileHref(spot.artist_id, `/admin-app/shows/${showId}?tab=lineup`)}
                         className="block truncate text-sm font-semibold underline-offset-2 hover:underline"
                       >
                         {artist?.full_name ?? '—'}
@@ -1129,7 +1130,7 @@ export function LineupTab({
 
                       <div className="min-w-0 flex-1">
                         <Link
-                          href={`/admin-app/artists/${offer.artist_id}`}
+                          href={artistProfileHref(offer.artist_id, `/admin-app/shows/${showId}?tab=lineup`)}
                           className="block truncate text-sm font-semibold underline-offset-2 hover:underline"
                         >
                           {artist?.full_name ?? '—'}

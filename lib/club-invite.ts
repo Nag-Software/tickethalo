@@ -70,16 +70,6 @@ export async function getOrCreateClubInviteToken(db: Db, clubId: string): Promis
   return winner.token
 }
 
-/** Nytt token. Den gamle lenken virker ikke lenger fra dette øyeblikket. */
-export async function resetClubInviteToken(db: Db, clubId: string): Promise<string> {
-  const token = generateInviteToken()
-  const { error } = await db
-    .from('club_artist_invites')
-    .upsert({ club_id: clubId, token, created_at: new Date().toISOString() }, { onConflict: 'club_id' })
-  if (error) throw new Error(error.message)
-  return token
-}
-
 export type InviteClub = { id: string; name: string; logo_url: string | null }
 
 /** Klubben bak lenken, eller null når tokenet er ukjent eller byttet ut. */

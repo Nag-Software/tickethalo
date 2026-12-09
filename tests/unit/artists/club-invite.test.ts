@@ -26,7 +26,6 @@ vi.mock('@/lib/artist-reviews', () => ({ recalculateClubArtistScore: vi.fn(async
 const {
   generateInviteToken,
   getOrCreateClubInviteToken,
-  resetClubInviteToken,
   resolveClubInvite,
   joinClubViaInvite,
   countInviteJoins,
@@ -77,16 +76,6 @@ describe('invite tokens', () => {
 
     expect(a).not.toBe(b)
     expect((await resolveClubInvite(db, b))?.id).toBe('club-b')
-  })
-
-  it('kills the old link when the club resets it', async () => {
-    const old = await getOrCreateClubInviteToken(db, 'club-a')
-    const fresh = await resetClubInviteToken(db, 'club-a')
-
-    expect(fresh).not.toBe(old)
-    expect(await resolveClubInvite(db, old)).toBeNull()
-    expect((await resolveClubInvite(db, fresh))?.id).toBe('club-a')
-    expect(await getOrCreateClubInviteToken(db, 'club-a')).toBe(fresh)
   })
 
   it('rejects anything that is not a token without asking the database', async () => {
@@ -151,11 +140,9 @@ describe('joining via the link', () => {
     expect(await countInviteJoins(db, 'club-a')).toBe(0)
   })
 
-  it('does nothing for a reset or unknown link', async () => {
-    const old = await getOrCreateClubInviteToken(db, 'club-a')
-    await resetClubInviteToken(db, 'club-a')
+  it('does nothing for an unknown link', async () => {
+    await getOrCreateClubInviteToken(db, 'club-a')
 
-    expect(await joinClubViaInvite(db, 'artist-1', old)).toEqual({ status: 'invalid' })
     expect(await joinClubViaInvite(db, 'artist-1', generateInviteToken())).toEqual({ status: 'invalid' })
     expect(tables.club_artists).toHaveLength(0)
     expect(booking.clubs).toEqual([])

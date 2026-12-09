@@ -20,7 +20,7 @@ function comedian(id: string, name: string, overrides: Partial<PoolComedian> = {
   return {
     id, email: `${id}@example.com`, full_name: name, stage_name: null, profile_image_url: null, gender: null,
     category: ['stand-up'], admin_energy_level: null, score: 5, skill_override: null, booking_type: 'regular',
-    approved: true, flagged: false, onRoster: true, applied: false, unavailable: false, sameDayBookings: [], clubBookings: [],
+    approved: true, onRoster: true, applied: false, unavailable: false, sameDayBookings: [], clubBookings: [],
     ...overrides,
   }
 }

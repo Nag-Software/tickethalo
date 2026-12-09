@@ -25,7 +25,7 @@ import { showVenue } from '@/lib/show-venue'
 import { gigTypesText } from '@/lib/gig-types'
 import { unpaidNoteForRole, type ClubSpotType } from '@/lib/spot-types'
 import { getClubSpotTypes } from '@/lib/spot-types-data'
-import { ensureClubArtistForApplicant, markApplicationOffered } from '@/lib/applicant-offers'
+import { markApplicationOffered } from '@/lib/applicant-offers'
 
 /**
  * Bookingmotoren: hvem som får tilbud på et show, og utsendingen av dem.
@@ -346,7 +346,6 @@ export async function loadComedianPool(
       skill_override: review.skill_override ?? null,
       booking_type: review.booking_type,
       approved: artist.status === 'approved',
-      flagged: review.is_flagged,
       onRoster: reviews.has(artist.id),
       applied: applied.has(artist.id),
       unavailable: unavailableIds.has(artist.id),
@@ -358,8 +357,8 @@ export async function loadComedianPool(
 
 /**
  * Kandidatene motoren regner på: komikerne i `loadComedianPool` som ikke er
- * utelukket (`poolExclusion` — ikke godkjent, flagget, gjest som ikke har
- * søkt), med rotasjon og kollisjon regnet ut.
+ * utelukket (`poolExclusion` — ikke godkjent, søker klubben ikke har
+ * godkjent, gjest som ikke har søkt), med rotasjon og kollisjon regnet ut.
  */
 async function loadCandidates(
   admin: ReturnType<typeof createAdminClient>,
@@ -707,20 +706,9 @@ export async function runBookingWave(showId: string) {
     console.error('[Booking] Could not load spot types:', error)
     return null
   })
+  // Alle her står allerede på klubbens liste: en søker utenfor lista må
+  // godkjennes av klubben før motoren tar hen med (`poolExclusion`).
   for (const { candidate, req } of assignments) {
-    // En søker kommer på klubbens liste før tilbudet går ut, slik Approve gjør.
-    // Feiler det, får hen ikke tilbudet nå — ellers sto det et tilbud ute til
-    // en komiker utenfor lista, som motoren senere kunne trukket uten beskjed.
-    if (candidate.applied) {
-      if (!show.club_id) continue
-      try {
-        await ensureClubArtistForApplicant(admin, { clubId: show.club_id, artistId: candidate.id, roleName: req.role_name })
-      } catch (error) {
-        console.error(`[Booking] Could not connect applicant ${candidate.id} on show ${showId}:`, error)
-        continue
-      }
-    }
-
     const details = offerDetails(show, req, spotTypes)
     const { data: offer, error: offerError } = await admin
       .from('booking_offers')

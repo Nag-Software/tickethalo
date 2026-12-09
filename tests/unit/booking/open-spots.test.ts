@@ -81,13 +81,11 @@ describe('who may apply', () => {
     expect(audienceBlockReason({ audience: 'roster', review: null })).toBe(
       'This show is only open to comedians the club already works with.',
     )
-    expect(audienceBlockReason({ audience: 'roster', review: { is_flagged: false } })).toBeNull()
+    expect(audienceBlockReason({ audience: 'roster', review: { club_id: 'club-1' } })).toBeNull()
   })
 
-  it('shuts out a flagged comedian whatever the audience', () => {
-    expect(audienceBlockReason({ audience: 'everyone', review: { is_flagged: true } })).toBe(
-      'You cannot apply for spots at this club.',
-    )
+  it('lets anyone apply to a show open to everyone', () => {
+    expect(audienceBlockReason({ audience: 'everyone', review: null })).toBeNull()
   })
 })
 
@@ -124,7 +122,7 @@ type ApplyWorld = {
   submissionsOpen?: boolean
   status?: string
   audience?: 'roster' | 'everyone'
-  review?: { is_flagged: boolean } | null
+  review?: { club_id: string } | null
   filled?: number
   otherFilled?: number
   ownSpot?: boolean
@@ -209,11 +207,6 @@ describe('applying for a show', () => {
     await expect(assertArtistCanApply(db, 'artist-1', 'show-1')).rejects.toThrow('only open to comedians the club already works with')
   })
 
-  it('refuses a flagged comedian', async () => {
-    const { db } = applyDb({ review: { is_flagged: true } })
-    await expect(assertArtistCanApply(db, 'artist-1', 'show-1')).rejects.toThrow('You cannot apply for spots at this club.')
-  })
-
   it('refuses a comedian who is already on the line-up, full or not', async () => {
     const { db } = applyDb({ filled: 2, ownSpot: true })
     await expect(assertArtistCanApply(db, 'artist-1', 'show-1')).rejects.toThrow('You already have a spot on this show.')
@@ -227,7 +220,7 @@ describe('applying for a show', () => {
 
 // ─── Klubbsiden ──────────────────────────────────────────────────────────
 
-function clubDb({ review = null as { is_flagged: boolean } | null } = {}) {
+function clubDb({ review = null as { club_id: string } | null } = {}) {
   const show = (id: string, audience: 'roster' | 'everyone', extra: Record<string, unknown> = {}) => ({
     id,
     title: `Show ${id}`,
@@ -288,7 +281,7 @@ describe('the club page list', () => {
   })
 
   it('adds the roster shows for a comedian the club works with', async () => {
-    const { db } = clubDb({ review: { is_flagged: false } })
+    const { db } = clubDb({ review: { club_id: 'club-1' } })
     const calls = await getClubOpenCalls('club-1', { artistId: 'artist-1', status: 'approved' }, { db, now: NOW })
     expect(calls.map((call) => call.showId)).toEqual(['open', 'full', 'roster'])
   })
@@ -297,10 +290,5 @@ describe('the club page list', () => {
     const { db } = clubDb()
     const calls = await getClubOpenCalls('club-1', { artistId: 'artist-1', status: 'approved' }, { db, now: NOW })
     expect(calls.map((call) => call.showId)).toEqual(['open', 'full'])
-  })
-
-  it('shows a flagged comedian nothing to apply for', async () => {
-    const { db } = clubDb({ review: { is_flagged: true } })
-    await expect(getClubOpenCalls('club-1', { artistId: 'artist-1', status: 'approved' }, { db, now: NOW })).resolves.toEqual([])
   })
 })

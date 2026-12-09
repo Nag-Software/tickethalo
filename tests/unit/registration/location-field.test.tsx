@@ -51,7 +51,8 @@ describe('location field', () => {
     const { onChange, search } = renderField()
     fireEvent.keyDown(search, { key: 'ArrowUp' })
     fireEvent.keyDown(search, { key: 'Enter' })
-    expect(onChange).toHaveBeenCalledWith({ city: 'Austin', country: 'US' })
+    // Lista er sortert etter størrelse, så sist står det minste stedet.
+    expect(onChange).toHaveBeenCalledWith({ city: 'Leknes', country: 'NO' })
   })
 
   it('shows the detected country’s cities first and removes GPS location lookup', async () => {

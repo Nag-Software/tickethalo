@@ -2,6 +2,7 @@
 
 import * as React from 'react'
 import Link from 'next/link'
+import { artistProfileHref } from '@/lib/artist-profile-back'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { Check, ChevronDown, ChevronRight, Inbox, X } from 'lucide-react'
@@ -43,7 +44,7 @@ type Filter = 'waiting' | 'waitlist' | 'handled' | 'all'
 const GROUPS: { key: SubmissionGroup; label: string; hint: string }[] = [
   { key: 'regular', label: 'Regular comedians', hint: 'On your roster.' },
   { key: 'guest', label: 'Guests', hint: 'On your roster as guests.' },
-  { key: 'new', label: 'Need approval', hint: 'Not on your roster yet. Approving adds them to your club.' },
+  { key: 'new', label: 'Need approval', hint: 'Not on your roster yet. Automatic booking skips them until you approve. Approving adds them to your club.' },
 ]
 
 const OPEN_STATUSES = new Set(['pending', 'shortlisted'])
@@ -105,9 +106,11 @@ function initials(name: string) {
 }
 
 export function SubmissionsTab({
+  showId,
   view,
   settings,
 }: {
+  showId: string
   view: SubmissionsView
   /** Søknadsinnstillingene øverst — `ApplicationsCard`, tegnet av siden. */
   settings?: React.ReactNode
@@ -251,7 +254,7 @@ export function SubmissionsTab({
                 </div>
                 <ul className="divide-y border-t">
                   {items.map((item) => (
-                    <SubmissionRow key={item.id} item={item} freeSpots={freeSpots} />
+                    <SubmissionRow key={item.id} showId={showId} item={item} freeSpots={freeSpots} />
                   ))}
                 </ul>
               </div>
@@ -267,7 +270,7 @@ export function SubmissionsTab({
               </div>
               <ul className="divide-y border-t">
                 {waitlist.map((item) => (
-                  <SubmissionRow key={item.id} item={item} freeSpots={freeSpots} />
+                  <SubmissionRow key={item.id} showId={showId} item={item} freeSpots={freeSpots} />
                 ))}
               </ul>
             </div>
@@ -280,12 +283,12 @@ export function SubmissionsTab({
 
 // ─── Én søknad ───────────────────────────────────────────────────────────────
 
-function SubmissionRow({ item, freeSpots }: { item: SubmissionItem; freeSpots: SubmissionSpot[] }) {
+function SubmissionRow({ showId, item, freeSpots }: { showId: string; item: SubmissionItem; freeSpots: SubmissionSpot[] }) {
   const router = useRouter()
   const [pending, startTransition] = React.useTransition()
   // Ventelisten får også knappene: «Decline» virker, «Approve» sier hvorfor ikke.
   const waiting = isOpen(item)
-  const profileHref = `/admin-app/artists/${item.artist.id}`
+  const profileHref = artistProfileHref(item.artist.id, `/admin-app/shows/${showId}?tab=submissions`)
 
   function run(
     action: (fd: FormData) => Promise<unknown>,

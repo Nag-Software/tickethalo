@@ -21,7 +21,6 @@ function comedian(id: string, overrides: Partial<PoolComedian> = {}): PoolComedi
     skill_override: null,
     booking_type: 'regular',
     approved: true,
-    flagged: false,
     onRoster: true,
     applied: false,
     unavailable: false,
@@ -37,7 +36,9 @@ describe('the comedian pool', () => {
   it('leaves out the same comedians the engine leaves out', () => {
     expect(poolExclusion(comedian('a'))).toBeNull()
     expect(poolExclusion(comedian('a', { approved: false }))).toBe('not_approved')
-    expect(poolExclusion(comedian('a', { flagged: true }))).toBe('flagged')
+    // En søker utenfor lista må godkjennes før motoren tar hen med.
+    expect(poolExclusion(comedian('a', { onRoster: false, applied: true }))).toBe('needs_approval')
+    expect(poolExclusion(comedian('a', { onRoster: true, applied: true }))).toBeNull()
     expect(poolExclusion(comedian('a', { booking_type: 'guest' }))).toBe('guest')
     expect(poolExclusion(comedian('a', { booking_type: 'guest', applied: true }))).toBeNull()
   })

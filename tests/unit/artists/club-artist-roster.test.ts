@@ -38,24 +38,24 @@ describe('club comedian roster', () => {
     // PostgREST can only order by an embedded column that is also selected.
     const fields = query.select.mock.calls[0][0] as string
     expect(fields).toMatch(/artists!inner\([^)]*\bcreated_at\b[^)]*\)/)
-    expect(fields).toMatch(/\bis_flagged\b/)
+    expect(fields).toMatch(/\bbooking_type\b/)
   })
 
   it('pairs each comedian with the club review', async () => {
     const { db } = rosterQuery({
-      data: [{ artist_id: 'a1', category: ['headliner'], admin_energy_level: 'high', admin_notes: null, is_flagged: null, flag_reason: null, flagged_at: null, score: '8.3', artists: artist }],
+      data: [{ artist_id: 'a1', category: ['headliner'], admin_energy_level: 'high', admin_notes: null, score: '8.3', artists: artist }],
     })
 
     await expect(clubArtistRoster(db, 'club-1')).resolves.toEqual([
       {
         artist,
-        review: { category: ['headliner'], admin_energy_level: 'high', admin_notes: null, is_flagged: false, flag_reason: null, flagged_at: null, score: 8.3, skill_override: null, booking_type: 'regular' },
+        review: { category: ['headliner'], admin_energy_level: 'high', admin_notes: null, score: 8.3, skill_override: null, booking_type: 'regular' },
       },
     ])
   })
 
   it('carries the skill level the club set, and drops a value that is not a level', async () => {
-    const row = { artist_id: 'a1', category: null, admin_energy_level: null, admin_notes: null, is_flagged: false, flag_reason: null, flagged_at: null, score: '5.0', artists: artist }
+    const row = { artist_id: 'a1', category: null, admin_energy_level: null, admin_notes: null, score: '5.0', artists: artist }
     const { db } = rosterQuery({ data: [{ ...row, skill_override: 5 }, { ...row, skill_override: 9 }] })
 
     const [set, unknown] = await clubArtistRoster(db, 'club-1')
@@ -64,7 +64,7 @@ describe('club comedian roster', () => {
   })
 
   it('reads guest comedians, and treats anything else as a regular', async () => {
-    const row = { artist_id: 'a1', category: null, admin_energy_level: null, admin_notes: null, is_flagged: false, flag_reason: null, flagged_at: null, score: '5.0', artists: artist }
+    const row = { artist_id: 'a1', category: null, admin_energy_level: null, admin_notes: null, score: '5.0', artists: artist }
     const { db } = rosterQuery({ data: [{ ...row, booking_type: 'guest' }, { ...row, booking_type: null }] })
 
     const [guest, fallback] = await clubArtistRoster(db, 'club-1')

@@ -47,7 +47,6 @@ describe('applicants first in the suggestion', () => {
 
 describe('applicants the club has not reviewed', () => {
   const clubReviewed = { ...EMPTY_REVIEW, category: ['headliner'], score: 8 }
-  const flagged = { ...EMPTY_REVIEW, category: ['stand-up'], is_flagged: true }
 
   it('match on their own profile until the club reviews them', () => {
     const merged = mergeApplicantReviews(
@@ -56,13 +55,14 @@ describe('applicants the club has not reviewed', () => {
       new Set(['known', 'new']),
     )
     expect(merged.get('known')).toBe(clubReviewed)
-    expect(merged.get('new')).toMatchObject({ category: ['open mic'], score: EMPTY_REVIEW.score, is_flagged: false })
+    expect(merged.get('new')).toMatchObject({ category: ['open mic'], score: EMPTY_REVIEW.score, booking_type: 'regular' })
     expect(merged.has('not-applied')).toBe(false)
   })
 
-  it('keeps a flagged applicant flagged', () => {
-    const merged = mergeApplicantReviews(new Map([['f', flagged]]), [{ id: 'f', category: ['stand-up'] }], new Set(['f']))
-    expect(merged.get('f')?.is_flagged).toBe(true)
+  it('keeps the club’s own review of a guest who applied', () => {
+    const guest = { ...EMPTY_REVIEW, category: ['stand-up'], booking_type: 'guest' as const }
+    const merged = mergeApplicantReviews(new Map([['g', guest]]), [{ id: 'g', category: ['stand-up'] }], new Set(['g']))
+    expect(merged.get('g')?.booking_type).toBe('guest')
   })
 })
 

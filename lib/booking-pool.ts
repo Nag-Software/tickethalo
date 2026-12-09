@@ -32,7 +32,6 @@ export type PoolComedian = {
   booking_type: ClubBookingType
   /** Godkjent på plattformen. */
   approved: boolean
-  flagged: boolean
   /** Står på klubbens liste (ellers bare søker). */
   onRoster: boolean
   /** Har en åpen søknad på showet. */
@@ -48,11 +47,14 @@ export type PoolComedian = {
 export type PoolShow = { id: string; date: string; start_time: string | null }
 
 /** Hvorfor motoren aldri ser komikeren på dette showet. Null = kandidat. */
-export type PoolExclusion = 'not_approved' | 'flagged' | 'guest'
+export type PoolExclusion = 'not_approved' | 'needs_approval' | 'guest'
 
-export function poolExclusion(comedian: Pick<PoolComedian, 'approved' | 'flagged' | 'booking_type' | 'applied'>): PoolExclusion | null {
+export function poolExclusion(comedian: Pick<PoolComedian, 'approved' | 'onRoster' | 'booking_type' | 'applied'>): PoolExclusion | null {
   if (!comedian.approved) return 'not_approved'
-  if (comedian.flagged) return 'flagged'
+  // En søker utenfor klubbens liste må godkjennes av klubben først (Approve
+  // på Applications). Ellers kunne auto-bookeren sende et tilbud til en
+  // klubben aldri har sett, og legge hen på lista i samme slag.
+  if (!comedian.onRoster) return 'needs_approval'
   // Gjester er med bare på show de har søkt på (migrasjon 103).
   if (comedian.booking_type === 'guest' && !comedian.applied) return 'guest'
   return null

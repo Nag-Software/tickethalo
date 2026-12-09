@@ -17,7 +17,7 @@ import {
   countryFromName,
   foldName,
   lookupCountry,
-  lookupPlace,
+  rankPlaces,
   searchPlaces,
   type CountryCode,
   type Place,
@@ -27,14 +27,6 @@ export interface SelectedLocation {
   city: string
   country: string
 }
-
-/**
- * Startlisten før man skriver. Ikke bare de første norske byene: en dansk
- * komiker som bare ser Oslo, Bergen og Trondheim tror velgeren er norsk-only.
- */
-const STARTER_PLACES: Place[] = ['Oslo', 'Bergen', 'Trondheim', 'Stockholm', 'København', 'London']
-  .map((name) => lookupPlace(name))
-  .filter((place): place is Place => Boolean(place))
 
 const FEATURED_COUNTRIES = FEATURED_COUNTRY_CODES.flatMap((code) => lookupCountry(code) ?? [])
 
@@ -51,7 +43,8 @@ const NO_ROW = -1
  *
  * Rask fordi den må være det: `PLACES` er en lokal tabell på ~120 byer, så
  * hvert tastetrykk er et array-søk i minnet — ingen nettverkskall eller
- * debounce mens man søker. Landforslaget hentes én gang fra IP-geo-headeren.
+ * debounce mens man søker. Landet hentes én gang fra IP-geo-headeren og
+ * avgjør hvilke byer som står øverst.
  */
 export function LocationField({
   value,
@@ -98,25 +91,17 @@ export function LocationField({
   // byene i landet i stedet, og landet kan ikke brukes som by.
   const typedCountry = useMemo(() => countryFromName(query), [query])
 
-  // Vis byene i IP-landet først, deretter resten. PLACES er sortert med de
-  // største byene først innen hvert land.
+  // De største byene først, vektet mot landet IP-en sier besøkende er i —
+  // se `rankPlaces`. Søket beholder den rekkefølgen, så «ber» gir Bergen før
+  // Berlin i Norge og Berlin før Bergen i Tyskland.
+  const ranked = useMemo(() => rankPlaces(PLACES, detectedCountry), [detectedCountry])
+
   const rows = useMemo<Place[]>(
     () => {
-      if (typedCountry) return PLACES.filter((place) => place.country === typedCountry.code)
-
-      const rankedPlaces = detectedCountry
-        ? [
-            ...PLACES.filter((place) => place.country === detectedCountry),
-            ...PLACES.filter((place) => place.country !== detectedCountry),
-          ]
-        : [
-            ...STARTER_PLACES,
-            ...PLACES.filter((place) => !STARTER_PLACES.includes(place)),
-          ]
-
-      return query.trim() ? searchPlaces(query, rankedPlaces, 8) : rankedPlaces
+      if (typedCountry) return ranked.filter((place) => place.country === typedCountry.code)
+      return query.trim() ? searchPlaces(query, ranked, 8, 'given') : ranked
     },
-    [detectedCountry, query, typedCountry]
+    [query, ranked, typedCountry]
   )
 
   // Treffet øverst er markert mens man skriver, så Enter tar det. Uten søk

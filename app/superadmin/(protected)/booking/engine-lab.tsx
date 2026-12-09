@@ -78,7 +78,7 @@ const GENDER_OPTIONS = [
 
 const RULE_RESULT_LABEL: Record<RuleKey, string> = {
   not_approved: 'Not approved',
-  flagged: 'Flagged',
+  needs_approval: 'Needs approval',
   guest: 'Guest, did not apply',
   unavailable: 'Busy that date',
   clash: 'Clash',

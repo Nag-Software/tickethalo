@@ -12,6 +12,7 @@
  */
 
 import type { LanguageCode } from '@/lib/languages'
+import { PLACE_POPULATION } from '@/lib/place-population'
 
 export interface Coordinates {
   lat: number
@@ -352,7 +353,17 @@ export function formatDistance(km: number): string {
  * query "sandnes" often enough to be annoying, so the two tiers are ranked
  * separately and only then by name length.
  */
-export function searchPlaces(query: string, places: Place[] = PLACES, limit = 8): Place[] {
+export function searchPlaces(
+  query: string,
+  places: Place[] = PLACES,
+  limit = 8,
+  /**
+   * `given` keeps the order `places` came in within each tier — for a list
+   * that is already ranked, like `rankPlaces`, so "ber" gives Bergen before
+   * Berlin to a Norwegian visitor.
+   */
+  order: 'length' | 'given' = 'length',
+): Place[] {
   const needle = foldName(query)
   if (!needle) return []
 
@@ -364,8 +375,50 @@ export function searchPlaces(query: string, places: Place[] = PLACES, limit = 8)
     else if (names.some((name) => name.includes(needle))) contains.push(place)
   }
 
+  if (order === 'given') return [...prefix, ...contains].slice(0, limit)
   const byLength = (a: Place, b: Place) => a.name.length - b.name.length
   return [...prefix.sort(byLength), ...contains.sort(byLength)].slice(0, limit)
+}
+
+const NORDIC = new Set<CountryCode>(['NO', 'SE', 'DK', 'FI', 'IS'])
+
+/**
+ * Vektene i `placeWeight`, som tierpotenser: +3 betyr at en by i ens eget
+ * land teller som en by tusen ganger større. Da står alle norske byer over
+ * ~19 000 innbyggere foran New York for en norsk besøkende, mens de minste
+ * tettstedene havner bak de store byene i nabolandene.
+ */
+const HOME_COUNTRY_BOOST = 3
+/** Nabolandene i Norden, når besøkende selv er i Norden. */
+const NEIGHBOUR_BOOST = 1
+/**
+ * Uten land fra IP-en (lokalt, eller en proxy uten header) løftes hele
+ * Norden: der er klubbene, så New York skal ikke stå øverst.
+ */
+const NORDIC_FALLBACK_BOOST = 1.5
+
+export function placePopulation(place: Place): number {
+  return PLACE_POPULATION[`${place.country}:${place.name}`] ?? 1_000
+}
+
+/**
+ * Hvor høyt stedet står i velgeren: størrelsen (log10 av folketallet), pluss
+ * et løft for landet besøkende er i. Se konstantene over.
+ */
+export function placeWeight(place: Place, homeCountry: CountryCode | null): number {
+  const size = Math.log10(placePopulation(place))
+  if (!homeCountry) return size + (NORDIC.has(place.country) ? NORDIC_FALLBACK_BOOST : 0)
+  if (place.country === homeCountry) return size + HOME_COUNTRY_BOOST
+  if (NORDIC.has(homeCountry) && NORDIC.has(place.country)) return size + NEIGHBOUR_BOOST
+  return size
+}
+
+/** Stedene med de største først, vektet mot landet besøkende er i. */
+export function rankPlaces(places: Place[], homeCountry: CountryCode | null): Place[] {
+  return places
+    .map((place) => ({ place, weight: placeWeight(place, homeCountry) }))
+    .sort((a, b) => b.weight - a.weight)
+    .map(({ place }) => place)
 }
 
 /**

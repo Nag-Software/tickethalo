@@ -36,7 +36,7 @@ const view: SubmissionsView = {
 
 describe('applications tab', () => {
   it('groups applicants into regular comedians, guests and need approval', () => {
-    render(<SubmissionsTab view={view} />)
+    render(<SubmissionsTab showId="5f0c6c2e-1d2b-4c1e-9a43-2d4f1b7d9e10" view={view} />)
     const section = screen.getByRole('region', { name: 'Applications' })
     const text = section.textContent ?? ''
 

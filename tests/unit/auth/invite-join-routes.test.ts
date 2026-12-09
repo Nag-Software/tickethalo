@@ -59,7 +59,7 @@ vi.mock('@/lib/actions/artist', () => ({
   }),
 }))
 
-const { getOrCreateClubInviteToken, inviteAcceptPath, resetClubInviteToken } = await import('@/lib/club-invite')
+const { getOrCreateClubInviteToken, inviteAcceptPath } = await import('@/lib/club-invite')
 const signup = await import('@/app/artist-app/signup/submit/route')
 const login = await import('@/app/artist-app/login/submit/route')
 const accept = await import('@/app/artist-app/join/[token]/accept/route')
@@ -105,18 +105,6 @@ describe('signing up through the invite link', () => {
     expect(state.tables.club_artists).toEqual([
       expect.objectContaining({ club_id: 'club-a', artist_id: 'artist-new', category: ['open mic'], joined_via_invite: true }),
     ])
-  })
-
-  it('still creates the account when the link was reset in the meantime', async () => {
-    await resetClubInviteToken(memoryDb(state.tables) as never, 'club-a')
-
-    const response = await signup.POST(post('/artist-app/signup/submit', { email: 'new@example.com', next: inviteAcceptPath(token) }))
-    const after = await follow(response.headers.get('location'))
-
-    expect(state.registered).toHaveLength(1)
-    // Tilbake på lenken, som nå sier at den ikke virker lenger.
-    expect(new URL(after.headers.get('location')!).pathname).toBe(`/artist-app/join/${token}`)
-    expect(state.tables.club_artists).toHaveLength(0)
   })
 })
 
