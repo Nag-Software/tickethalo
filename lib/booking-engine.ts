@@ -18,7 +18,7 @@ import { loadBookingSettings } from '@/lib/booking-settings-store'
 import { DEFAULT_SKILL_LEVEL, effectiveSkillLevel, type SkillLevel } from '@/lib/artist-score'
 import type { ArtistGender, EnergyLevel, RequirementCompensationType } from '@/types/database'
 import { EMPTY_REVIEW, clubArtistReviews, type ClubArtistReview } from '@/lib/club-artist-profile'
-import { poolExclusion, toCandidate, type PoolComedian } from '@/lib/booking-pool'
+import { canHoldOffer, poolExclusion, toCandidate, type PoolComedian } from '@/lib/booking-pool'
 import { normalizeArtistRoleList } from '@/lib/artist-roles'
 import { appUrl } from '@/lib/app-url'
 import { showVenue } from '@/lib/show-venue'
@@ -356,20 +356,23 @@ export async function loadComedianPool(
 }
 
 /**
- * Kandidatene motoren regner på: komikerne i `loadComedianPool` som ikke er
- * utelukket (`poolExclusion` — ikke godkjent, søker klubben ikke har
- * godkjent, gjest som ikke har søkt), med rotasjon og kollisjon regnet ut.
+ * Komikerne motoren regner på, med rotasjon og kollisjon regnet ut.
+ *
+ * `pool` er dem som kan få nye tilbud (`poolExclusion` — ikke godkjent, søker
+ * klubben ikke har godkjent, gjest som ikke har søkt). `holders` er dem som
+ * kan beholde et tilbud som alt er ute (`canHoldOffer`), gjester medregnet.
  */
 async function loadCandidates(
   admin: ReturnType<typeof createAdminClient>,
   show: EngineShow,
   settings: BookingSettings,
-): Promise<Candidate[]> {
-  const pool = await loadComedianPool(admin, show, settings)
-  if (!pool) return []
-  return pool
-    .filter((comedian) => poolExclusion(comedian) === null)
-    .map((comedian) => toCandidate(comedian, show, settings))
+): Promise<{ pool: Candidate[]; holders: Candidate[] }> {
+  const comedians = (await loadComedianPool(admin, show, settings)) ?? []
+  const toCandidates = (list: PoolComedian[]) => list.map((comedian) => toCandidate(comedian, show, settings))
+  return {
+    pool: toCandidates(comedians.filter((comedian) => poolExclusion(comedian) === null)),
+    holders: toCandidates(comedians.filter(canHoldOffer)),
+  }
 }
 
 export type EngineRequirement = {
@@ -501,8 +504,9 @@ async function loadShowPlan(
   const expiresAt = offerExpiresAt({ now, showDate: show.date, lineupDeadline, settings })
   if (!expiresAt) return { ok: false, reason: 'show_day' }
 
-  const pool = await loadCandidates(admin, show, settings)
-  if (pool.length === 0) return { ok: false, reason: 'no_candidates' }
+  const { pool, holders } = await loadCandidates(admin, show, settings)
+  // Står det bare gjester på lista, må tilbudene deres likevel sjekkes.
+  if (pool.length === 0 && holders.length === 0) return { ok: false, reason: 'no_candidates' }
 
   const [
     { data: offerRows, error: offersError },
@@ -550,7 +554,7 @@ async function loadShowPlan(
   )
 
   const excludedArtistIds = new Set((excludedArtists ?? []).map((row) => row.artist_id))
-  const candidateById = new Map(pool.map((candidate) => [candidate.id, candidate]))
+  const holderById = new Map(holders.map((candidate) => [candidate.id, candidate]))
   const requirementById = new Map(requirements.map((req) => [req.id, req]))
 
   // Kveldens krav gjelder også tilbud som alt er ute. Klubben kan ha flyttet
@@ -559,13 +563,13 @@ async function loadShowPlan(
   // kravene til plassen, så disse legges til her — også de manuelle: at
   // komikeren ikke kan, er ikke noe bookeren kan overstyre.
   const blockedForTheEvening = new Set(
-    pool.filter((candidate) => candidate.unavailable || candidate.conflicted).map((candidate) => candidate.id),
+    holders.filter((candidate) => candidate.unavailable || candidate.conflicted).map((candidate) => candidate.id),
   )
 
   const invalidPendingOfferIds = [...new Set([
     ...pendingOffersToWithdraw({
       offers: existingOffers,
-      bookableArtists: candidateById,
+      bookableArtists: holderById,
       requirements: requirementById,
       excludedArtistIds,
     }),

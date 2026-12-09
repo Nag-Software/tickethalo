@@ -4,6 +4,7 @@ import { runAfterResponse } from '@/lib/background'
 import { canWithdrawFromSpot, SPOT_WITHDRAWAL_NOTICE_HOURS } from '@/lib/booking-schedule'
 import { ENGINE_STATUSES } from '@/lib/booking-engine'
 import { clubContactEmail } from '@/lib/club-contact'
+import { notifyClubWaitlist } from '@/lib/waitlist'
 import { sendSpotWithdrawalEmail } from '@/lib/email/mailer'
 import type { SpotWithdrawalDecision } from '@/types/database'
 
@@ -100,6 +101,9 @@ export async function withdrawArtistFromSpot(
     })
     .select('id')
     .single()
+
+  // Ledig plass: de på ventelisten får beskjed, som når klubben tar noen ut.
+  runAfterResponse(`waitlist-${spot.show_requirement_id}`, () => notifyClubWaitlist(spot.show_requirement_id))
 
   if (insertError || !withdrawal) {
     // Avmeldingen står. Plassen er på pause og vises i lineupen med
@@ -248,14 +252,24 @@ export async function decideSpotWithdrawal(
 
   // Samme som «Auto-book new» i lineupen (`resumeAutoBookingAction`): pausen
   // nulles og bølgen starter forfra på plassen.
-  const { error } = await db
-    .from('show_requirements')
-    .update({ rebook_paused_at: null })
-    .eq('id', requirement.id)
-  if (error) throw new Error(error.message)
-
   const { startAutoBooking, runAutomaticBookingForShow } = await import('@/lib/actions/booking')
-  await startAutoBooking(showId, requirement.id, { restart: true })
+  try {
+    const { error } = await db
+      .from('show_requirements')
+      .update({ rebook_paused_at: null })
+      .eq('id', requirement.id)
+    if (error) throw new Error(error.message)
+
+    await startAutoBooking(showId, requirement.id, { restart: true })
+  } catch (error) {
+    // Svaret er alt lagret. Uten dette sier lenken «allerede besvart», og
+    // klubben får ikke prøvd igjen.
+    await logOnError('reset decision', db
+      .from('spot_withdrawals')
+      .update({ decision: null, decided_at: null })
+      .eq('token', token))
+    throw error
+  }
 
   const running = ENGINE_STATUSES.includes(show?.status as (typeof ENGINE_STATUSES)[number])
   if (!running) return { result: 'waiting_for_booking', showId }

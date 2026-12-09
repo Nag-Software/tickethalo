@@ -60,6 +60,16 @@ export function poolExclusion(comedian: Pick<PoolComedian, 'approved' | 'onRoste
   return null
 }
 
+/**
+ * Kan et tilbud som alt er ute bli stående? Bredere enn `poolExclusion`, som
+ * bare avgjør hvem som får *nye* tilbud: en gjest med et ubesvart tilbud er
+ * ikke lenger søker (søknaden er besvart med tilbudet), men tilbudet skal
+ * ikke trekkes av den grunn. Det gjelder også tilbud klubben sendte for hånd.
+ */
+export function canHoldOffer(comedian: Pick<PoolComedian, 'approved' | 'onRoster'>): boolean {
+  return comedian.approved && comedian.onRoster
+}
+
 function addDays(date: string, days: number): string {
   const base = Date.parse(`${date}T00:00:00Z`)
   if (Number.isNaN(base)) return date
