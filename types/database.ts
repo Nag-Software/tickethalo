@@ -18,7 +18,7 @@ export type ShowStatus = 'draft' | 'booking' | 'fullbooked' | 'published' | 'com
 export type RequirementEnergy = 'high' | 'low' | 'any' | 'uncertain'
 
 /** Låst til de tre nivåene i lib/artist-score.ts. */
-export type SkillLevel = 'low' | 'medium' | 'high'
+export type SkillLevel = 1 | 2 | 3 | 4 | 5 | 6
 export type RequirementCompensationType = 'fixed' | 'percent'
 export type BookingOfferStatus = 'sent' | 'accepted' | 'declined' | 'expired' | 'filled_by_other' | 'cancelled'
 /**
@@ -265,7 +265,7 @@ export type ClubArtist = {
   /** Snittet av klubbens egne vurderinger, 0–10. Se lib/artist-reviews.ts. */
   score: number
   /** Klubbens eget valg av nivå. Null = Auto, følger scoren. Se migrasjon 098 og `effectiveSkillLevel`. */
-  skill_level_override: SkillLevel | null
+  skill_override: SkillLevel | null
   /** Komikeren la seg selv til via klubbens invitasjonslenke. Se migrasjon 095. */
   joined_via_invite: boolean
   /** Fast komiker eller gjest. Gjester auto-bookes bare der de har søkt. Se migrasjon 103. */
@@ -494,7 +494,7 @@ export type ShowRequirement = {
    * Minste skill level komikeren må ha for plassen, avledet av klubbens
    * score (`skillLevelFromScore` i lib/artist-score.ts). Null = alle.
    */
-  min_skill_level: SkillLevel | null
+  min_skill: SkillLevel | null
   /**
    * Plassen tar imot søknader fra komikere. Uavhengig av rollens øvrige
    * krav — men en åpen plass holdes utenfor bookingautomatikken, se
@@ -1124,7 +1124,7 @@ export type Database = {
           flag_reason?: string | null
           flagged_at?: string | null
           score?: number
-          skill_level_override?: SkillLevel | null
+          skill_override?: SkillLevel | null
           joined_via_invite?: boolean
         }
         Update: Partial<ClubArtist>
@@ -1473,7 +1473,7 @@ export type Database = {
           lineup_position?: number
           energy_level?: RequirementEnergy
           required_gender?: RequirementGender
-          min_skill_level?: SkillLevel | null
+          min_skill?: SkillLevel | null
           submissions_open?: boolean
           auto_started_at?: string | null
           rebook_paused_at?: string | null

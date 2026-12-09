@@ -9,7 +9,7 @@ import { AdminHeader } from '@/components/admin/admin-header'
 import { ToastActionForm } from '@/components/toast-action-form'
 import { ArtistProfileCard } from '@/components/admin/artist-profile-card'
 import { ArtistEnergyBadge, ArtistStatusBadge, GuestBadge, SkillLevelBadge } from '@/components/admin/artist-badges'
-import { SKILL_LEVEL_LABELS, effectiveSkillLevel, skillLevelFromScore } from '@/lib/artist-score'
+import { DEFAULT_SKILL_LEVEL, SKILL_LEVELS, effectiveSkillLevel, skillLevelFromScore } from '@/lib/artist-score'
 import { YouTubePlayerCard } from '@/components/youtube-player-card'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -137,11 +137,11 @@ export default async function ArtistDetailPage({
                 {/* Nivået, ikke scoren: bookeren setter krav etter det på lineup-plassene. */}
                 {inClub && (
                   <span
-                    title={review.skill_level_override
+                    title={review.skill_override
                       ? 'Set by your club'
                       : "Based on your club's reviews after each show"}
                   >
-                    <SkillLevelBadge level={effectiveSkillLevel(review.score, review.skill_level_override)} />
+                    <SkillLevelBadge level={effectiveSkillLevel(review.score, review.skill_override)} />
                   </span>
                 )}
                 {review.admin_energy_level && <ArtistEnergyBadge level={review.admin_energy_level} />}
@@ -228,18 +228,16 @@ export default async function ArtistDetailPage({
                     <div className="flex flex-col gap-1.5">
                       <ChipGroup
                         label="Skill level"
-                        name="skill_level_override"
-                        current={review.skill_level_override ?? ''}
+                        name="skill_override"
+                        current={review.skill_override != null ? String(review.skill_override) : ''}
                         chips={[
                           { value: '', label: 'Auto' },
-                          { value: 'low', label: SKILL_LEVEL_LABELS.low },
-                          { value: 'medium', label: SKILL_LEVEL_LABELS.medium },
-                          { value: 'high', label: SKILL_LEVEL_LABELS.high },
+                          ...SKILL_LEVELS.map((level) => ({ value: String(level), label: String(level) })),
                         ]}
                       />
                       <p className="text-xs leading-relaxed text-muted-foreground">
                         By choosing Auto, the skill level will be adjusted based on your post-show reviews
-                        ({SKILL_LEVEL_LABELS.medium} as default, now {SKILL_LEVEL_LABELS[skillLevelFromScore(review.score)]}).
+                        ({DEFAULT_SKILL_LEVEL} as default, now {skillLevelFromScore(review.score)}).
                         Set a level manually to control which spots the comedian can be offered.
                       </p>
                     </div>

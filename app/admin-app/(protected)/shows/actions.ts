@@ -14,7 +14,7 @@ import { notifyClubWaitlist } from '@/lib/waitlist'
 import { assertOfferAccess, assertRequirementAccess, assertShowAccess, assertSpotAccess, getDefaultClubIdForAdmin } from '@/lib/club-auth'
 import { canReviewShow, savePerformanceReview } from '@/lib/artist-reviews'
 import { rollBackIfSeatWasTaken } from '@/lib/booking-seats'
-import { isSkillLevel, PERFORMANCE_RATINGS } from '@/lib/artist-score'
+import { toSkillLevel, PERFORMANCE_RATINGS } from '@/lib/artist-score'
 import type { PerformanceRating } from '@/types/database'
 import { assertArtistBookableForShow } from '@/lib/club-artists'
 import { canonicalRoleLabel } from '@/lib/artist-roles'
@@ -244,11 +244,12 @@ function assertValidCompensation(percent: number | null, amount: number | null) 
 }
 
 /**
- * Skill level fra skjemaet. `low` lagres som null: «Low (or better)» er det
- * samme som ingen grense, og én måte å si det på holder.
+ * Minste skill level fra skjemaet (1–6). 1 lagres som null: «1 or higher» er
+ * det samme som ingen grense, og én måte å si det på holder.
  */
 function optionalSkillLevel(value: unknown): SkillLevel | null {
-  return isSkillLevel(value) && value !== 'low' ? value : null
+  const level = toSkillLevel(value)
+  return level && level > 1 ? level : null
 }
 
 async function getRequirementWriteInput(formData: FormData, showId: string) {
@@ -269,7 +270,7 @@ async function getRequirementWriteInput(formData: FormData, showId: string) {
     lineup_position: Math.max(1, Number(formData.get('lineup_position') ?? (await nextLineupPosition(showId)))),
     energy_level: ((formData.get('energy_level') as RequirementEnergy | null) ?? 'any'),
     required_gender: ((formData.get('required_gender') as RequirementGender | null) ?? 'any'),
-    min_skill_level: optionalSkillLevel(formData.get('min_skill_level')),
+    min_skill: optionalSkillLevel(formData.get('min_skill')),
     compensation_type: compensationType,
     compensation_amount: compensationAmount,
     compensation_percent: compensationPercent,
@@ -519,7 +520,7 @@ export async function cloneShowAction(formData: FormData) {
     lineup_position: number
     energy_level: RequirementEnergy
     required_gender: RequirementGender
-    min_skill_level: SkillLevel | null
+    min_skill: SkillLevel | null
     duration_minutes: number | null
     compensation_type: RequirementCompensationType | null
     compensation_amount: number | null
@@ -538,7 +539,7 @@ export async function cloneShowAction(formData: FormData) {
         lineup_position: Math.max(1, Number(formData.get(`req_${i}_lineup_position`) ?? (i + 1))),
         energy_level: ((formData.get(`req_${i}_energy_level`) as RequirementEnergy | null) ?? 'any'),
         required_gender: ((formData.get(`req_${i}_required_gender`) as RequirementGender | null) ?? 'any'),
-        min_skill_level: optionalSkillLevel(formData.get(`req_${i}_min_skill_level`)),
+        min_skill: optionalSkillLevel(formData.get(`req_${i}_min_skill`)),
         duration_minutes: requirementDurationFromForm(formData.get(`req_${i}_duration_minutes`)),
         compensation_type: compensationType,
         compensation_amount: compensationType === 'fixed' ? optionalMoneyToMinor(formData.get(`req_${i}_compensation_amount`)) : null,
@@ -552,7 +553,7 @@ export async function cloneShowAction(formData: FormData) {
   if (newReqs.length === 0) {
     const { data: templateReqs } = await db
       .from('show_requirements')
-      .select('role_name, quantity, lineup_position, energy_level, required_gender, min_skill_level, duration_minutes, compensation_type, compensation_amount, compensation_percent')
+      .select('role_name, quantity, lineup_position, energy_level, required_gender, min_skill, duration_minutes, compensation_type, compensation_amount, compensation_percent')
       .eq('show_id', templateId)
       .order('lineup_position')
       .order('created_at')
@@ -564,7 +565,7 @@ export async function cloneShowAction(formData: FormData) {
         lineup_position: r.lineup_position,
         energy_level: r.energy_level as RequirementEnergy,
         required_gender: ((r as { required_gender?: string }).required_gender as RequirementGender | undefined) ?? 'any',
-        min_skill_level: optionalSkillLevel(r.min_skill_level),
+        min_skill: optionalSkillLevel(r.min_skill),
         duration_minutes: r.duration_minutes ?? null,
         compensation_type: (r.compensation_type as RequirementCompensationType | null) ?? null,
         compensation_amount: r.compensation_amount,
@@ -1078,7 +1079,7 @@ export async function openRequirementSkillLevelAction(formData: FormData) {
 
   const { error } = await db
     .from('show_requirements')
-    .update({ min_skill_level: null })
+    .update({ min_skill: null })
     .eq('id', reqId)
     .eq('show_id', showId)
 

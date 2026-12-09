@@ -15,11 +15,11 @@ type Db = ReturnType<typeof createAdminClient>
  * Derfor går alle klubbflater gjennom denne modulen.
  */
 
-const REVIEW_FIELDS = 'artist_id, category, admin_energy_level, admin_notes, is_flagged, flag_reason, flagged_at, score, skill_level_override, booking_type'
+const REVIEW_FIELDS = 'artist_id, category, admin_energy_level, admin_notes, is_flagged, flag_reason, flagged_at, score, skill_override, booking_type'
 
 export type ClubArtistReview = Pick<
   ClubArtist,
-  'category' | 'admin_energy_level' | 'admin_notes' | 'is_flagged' | 'flag_reason' | 'flagged_at' | 'score' | 'skill_level_override' | 'booking_type'
+  'category' | 'admin_energy_level' | 'admin_notes' | 'is_flagged' | 'flag_reason' | 'flagged_at' | 'score' | 'skill_override' | 'booking_type'
 >
 
 /** Det en komiker har før klubben har vurdert hen. */
@@ -31,7 +31,7 @@ export const EMPTY_REVIEW: ClubArtistReview = {
   flag_reason: null,
   flagged_at: null,
   score: NEUTRAL_SCORE,
-  skill_level_override: null,
+  skill_override: null,
   booking_type: 'regular',
 }
 
@@ -201,7 +201,7 @@ function toReview(row: Record<string, unknown>): ClubArtistReview {
     flagged_at: (row.flagged_at as string | null) ?? null,
     // numeric kommer som tekst fra PostgREST.
     score: row.score != null ? Number(row.score) : NEUTRAL_SCORE,
-    skill_level_override: isSkillLevel(row.skill_level_override) ? row.skill_level_override : null,
+    skill_override: isSkillLevel(row.skill_override) ? row.skill_override : null,
     booking_type: isClubBookingType(row.booking_type) ? row.booking_type : 'regular',
   }
 }
@@ -230,7 +230,7 @@ export function autoBookable(review: Pick<ClubArtistReview, 'booking_type'>, app
 export function withClubReview<T extends { id: string }>(
   artists: T[],
   reviews: Map<string, ClubArtistReview>,
-): Array<T & { category: string[] | null; admin_energy_level: EnergyLevel | null; score: number; skill_level_override: SkillLevel | null }> {
+): Array<T & { category: string[] | null; admin_energy_level: EnergyLevel | null; score: number; skill_override: SkillLevel | null }> {
   return artists.flatMap((artist) => {
     const review = reviews.get(artist.id)
     if (!review || review.is_flagged) return []
@@ -239,7 +239,7 @@ export function withClubReview<T extends { id: string }>(
       category: review.category,
       admin_energy_level: review.admin_energy_level,
       score: review.score,
-      skill_level_override: review.skill_level_override,
+      skill_override: review.skill_override,
     }]
   })
 }

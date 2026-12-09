@@ -27,7 +27,7 @@ import {
   updateRequirementAction,
   deleteRequirementAction,
 } from '../actions'
-import { SKILL_LEVELS, SKILL_REQUIREMENT_LABELS } from '@/lib/artist-score'
+import { SKILL_LEVELS, skillRequirementLabel } from '@/lib/artist-score'
 import { ARTIST_ROLE_LABEL_OPTIONS, canonicalRoleLabel } from '@/lib/artist-roles'
 import { spotTypeMenuOptions } from '@/lib/spot-types'
 import { MAX_SPOT_DURATION, MIN_SPOT_DURATION } from '@/lib/spot-duration'
@@ -44,7 +44,7 @@ type Requirement = {
   role_name: string
   energy_level: RequirementEnergy
   required_gender: RequirementGender
-  min_skill_level: SkillLevel | null
+  min_skill: SkillLevel | null
   duration_minutes: number | null
   compensation_type: RequirementCompensationType | null
   compensation_amount: number | null
@@ -56,8 +56,8 @@ type ReqState = {
   role_name: string
   energy_level: RequirementEnergy
   required_gender: RequirementGender
-  /** `low` = alle. Lagres som null. */
-  min_skill_level: SkillLevel
+  /** Minste skill level som tekst, «1»–«6». «1» = alle, lagres som null. */
+  min_skill: string
   /** Minutter som tekst, slik feltet har dem. Tomt = ikke satt. */
   duration_minutes: string
   compensation_type: RequirementCompensationType | ''
@@ -105,7 +105,7 @@ const WIZARD_INITIAL: WizardState = {
   role_name: '',
   energy_level: 'any',
   required_gender: 'any',
-  min_skill_level: 'low',
+  min_skill: '1',
   duration_minutes: '',
   compensation_type: '',
   compensation_amount: '',
@@ -136,7 +136,11 @@ const GENDER_OPTIONS: { value: RequirementGender; label: string; icon: string }[
   { value: 'non_binary', label: 'Non-binary', icon: '⚧' },
 ]
 
-const SKILL_OPTIONS = SKILL_LEVELS.map((value) => ({ value, label: SKILL_REQUIREMENT_LABELS[value] }))
+// «1 or higher» er det samme som ingen grense, og heter det her.
+const SKILL_OPTIONS = SKILL_LEVELS.map((value) => ({
+  value: String(value),
+  label: value === 1 ? 'Any skill level' : skillRequirementLabel(value),
+}))
 
 const ENERGY_LABELS: Record<RequirementEnergy, string> = {
   any: 'All energy levels',
@@ -201,7 +205,7 @@ function stateFromRequirement(requirement: Requirement): ReqState {
     role_name: canonicalRoleLabel(requirement.role_name) ?? ARTIST_ROLE_LABEL_OPTIONS[0],
     energy_level: requirement.energy_level,
     required_gender: requirement.required_gender,
-    min_skill_level: requirement.min_skill_level ?? 'low',
+    min_skill: String(requirement.min_skill ?? 1),
     duration_minutes: requirement.duration_minutes != null ? String(requirement.duration_minutes) : '',
     compensation_type: requirement.compensation_type ?? '',
     compensation_amount: requirement.compensation_amount != null ? formatEditableNumber(requirement.compensation_amount / 100) : '',
@@ -218,7 +222,7 @@ function buildFormData(showId: string, reqId: string, state: ReqState): FormData
   fd.set('quantity', '1')
   fd.set('energy_level', state.energy_level)
   fd.set('required_gender', state.required_gender)
-  fd.set('min_skill_level', state.min_skill_level)
+  fd.set('min_skill', state.min_skill)
   fd.set('duration_minutes', state.duration_minutes)
   fd.set('compensation_type', state.compensation_type)
   fd.set('compensation_amount', state.compensation_amount)
@@ -231,7 +235,7 @@ function isSameReqState(left: ReqState, right: ReqState) {
     && left.role_name === right.role_name
     && left.energy_level === right.energy_level
     && left.required_gender === right.required_gender
-    && left.min_skill_level === right.min_skill_level
+    && left.min_skill === right.min_skill
     && left.duration_minutes === right.duration_minutes
     && left.compensation_type === right.compensation_type
     && left.compensation_amount === right.compensation_amount
@@ -423,7 +427,7 @@ export function RequirementsTab({
           // endret, hentes siden på nytt, så tallet under plassen følger med.
           const saved = savedStates.current[id]
           if (!saved || saved.role_name !== state.role_name || saved.energy_level !== state.energy_level
-            || saved.required_gender !== state.required_gender || saved.min_skill_level !== state.min_skill_level) {
+            || saved.required_gender !== state.required_gender || saved.min_skill !== state.min_skill) {
             savedStates.current[id] = state
             router.refresh()
           }
@@ -463,7 +467,7 @@ export function RequirementsTab({
 
   React.useEffect(() => {
     const cachedDrafts = loadRequirementDrafts(showId)
-    // Et utkast lagret før et felt fantes (som `min_skill_level`), mangler
+    // Et utkast lagret før et felt fantes (som `min_skill`), mangler
     // feltet. Det fylles fra plassen, så kontrollen ikke står uten verdi.
     const validDrafts = Object.fromEntries(
       Object.entries(cachedDrafts).flatMap(([id, draft]) => {
@@ -639,7 +643,7 @@ export function RequirementsTab({
     fd.set('quantity', '1')
     fd.set('energy_level', state.energy_level)
     fd.set('required_gender', state.required_gender)
-    fd.set('min_skill_level', state.min_skill_level)
+    fd.set('min_skill', state.min_skill)
     fd.set('duration_minutes', state.duration_minutes)
     fd.set('compensation_type', state.compensation_type)
     fd.set('compensation_amount', state.compensation_amount)
@@ -717,7 +721,7 @@ export function RequirementsTab({
     fd.set('quantity', '1')
     fd.set('energy_level', wizard.energy_level)
     fd.set('required_gender', wizard.required_gender)
-    fd.set('min_skill_level', wizard.min_skill_level)
+    fd.set('min_skill', wizard.min_skill)
     fd.set('duration_minutes', wizard.duration_minutes)
     fd.set('compensation_type', wizard.compensation_type)
     fd.set('compensation_amount', wizard.compensation_amount)
@@ -905,7 +909,7 @@ export function RequirementsTab({
                     </InlineField>
 
                     <InlineField label="Skill">
-                      <Select value={state.min_skill_level} onValueChange={(value) => updateField(req.id, 'min_skill_level', value)}>
+                      <Select value={state.min_skill} onValueChange={(value) => updateField(req.id, 'min_skill', value)}>
                         <SelectTrigger aria-label="Skill" className={INLINE_TRIGGER_CLASS}>
                           <SelectValue />
                         </SelectTrigger>

@@ -92,7 +92,7 @@ export async function loadBookingAttention(
       .select('id, lineup_deadline_days, stripe_account_id, charges_enabled, payouts_enabled, payout_schedule_interval, legal_name, org_number, support_email')
       .in('id', clubIds),
     db.from('show_requirements')
-      .select('id, show_id, role_name, quantity, lineup_position, energy_level, required_gender, min_skill_level, submissions_open, auto_started_at, rebook_paused_at')
+      .select('id, show_id, role_name, quantity, lineup_position, energy_level, required_gender, min_skill, submissions_open, auto_started_at, rebook_paused_at')
       .in('show_id', showIds),
     db.from('confirmed_spots')
       .select('id, show_id, artist_id, show_requirement_id, status')
@@ -258,7 +258,7 @@ export async function loadBookingAttention(
         role_name: req.role_name,
         energy_level: req.energy_level,
         required_gender: req.required_gender,
-        min_skill_level: req.min_skill_level ?? null,
+        min_skill: req.min_skill ?? null,
       }
 
       const matching = availableThatEvening.filter((artist) => matchesHardRequirements(artist, criteria))
@@ -331,8 +331,8 @@ function bestRelaxation(
   if (criteria.required_gender !== 'any') {
     options.push({ blocker: 'gender', count: countWith({ ...criteria, required_gender: 'any' }) })
   }
-  if (criteria.min_skill_level && criteria.min_skill_level !== 'low') {
-    options.push({ blocker: 'skill', count: countWith({ ...criteria, min_skill_level: null }) })
+  if (criteria.min_skill && criteria.min_skill > 1) {
+    options.push({ blocker: 'skill', count: countWith({ ...criteria, min_skill: null }) })
   }
 
   const best = options.sort((a, b) => b.count - a.count)[0]

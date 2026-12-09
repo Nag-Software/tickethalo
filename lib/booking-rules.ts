@@ -1,5 +1,5 @@
 import { artistMatchesRole } from '@/lib/artist-roles'
-import { meetsSkillLevel, type SkillLevel } from '@/lib/artist-score'
+import { meetsSkillLevel, rankingScore, type SkillLevel } from '@/lib/artist-score'
 import { offerTarget } from '@/lib/booking-schedule'
 import type { BookingSettings } from '@/lib/booking-settings'
 import type { ArtistGender, BookingOfferSource, EnergyLevel } from '@/types/database'
@@ -24,7 +24,7 @@ export type MatchableArtist = {
   /** `club_artists.score`, 0–10. Gir skill level — se `effectiveSkillLevel`. */
   score: number
   /** Klubbens eget valg av nivå. Null/utelatt = følg scoren. */
-  skill_level_override?: SkillLevel | null
+  skill_override?: SkillLevel | null
 }
 
 /** Kravene på en plass. De lempes aldri av motoren — bare av bookeren. */
@@ -33,7 +33,7 @@ export type HardRequirement = {
   energy_level: string
   required_gender: string
   /** Minste skill level. Null eller `low` = alle. */
-  min_skill_level?: SkillLevel | null
+  min_skill?: SkillLevel | null
 }
 
 /** Kravet som stenger komikeren ute. Null = hen passer plassen. */
@@ -50,7 +50,7 @@ export function requirementBlocker(artist: MatchableArtist, req: HardRequirement
   if (req.required_gender && req.required_gender !== 'any' && artist.gender !== req.required_gender) return 'gender'
   // Sist: nivået er det bookeren oftest kan gi slipp på, og det eneste kravet
   // som flytter seg av seg selv — én vurdering kan løfte en komiker over.
-  if (!meetsSkillLevel(artist.score, req.min_skill_level, artist.skill_level_override)) return 'skill'
+  if (!meetsSkillLevel(artist.score, req.min_skill, artist.skill_override)) return 'skill'
   return null
 }
 
@@ -122,6 +122,8 @@ export type RankedCandidate = {
   id: string
   /** `club_artists.score`, 0–10. Snittet av klubbens egne vurderinger. */
   score: number
+  /** Klubbens eget nivå (1–6). Satt = rangeres etter nivået, ikke scoren. */
+  skill_override?: SkillLevel | null
   /** Bekreftede plasser i *denne* klubben innenfor rotasjonsvinduet. */
   clubBookingsInWindow: number
   /** Siste kveld i klubben, `YYYY-MM-DD`. Null = har aldri spilt der. */
@@ -138,12 +140,16 @@ export type RankedCandidate = {
  *
  *     poeng = score × vekt / 10 − trekk × plasser i samme klubb
  *
+ * Scoren er klubbens egen, eller midten av nivået klubben har satt selv
+ * (`rankingScore`): en komiker klubben har satt til 6, skal ikke stå bak en
+ * på Auto med 5 fordi den manuelle scoren ikke ble lest.
+ *
  * Med standardverdiene: ti poeng per scorepoeng, minus ett scorepoeng for
  * hver kveld komikeren allerede har hos klubben innen 30 dager. Show i
  * andre klubber teller ikke — ingen skal straffes for å jobbe.
  */
 export function candidatePoints(candidate: RankedCandidate, settings: BookingSettings): number {
-  const quality = (candidate.score / 10) * settings.quality_weight
+  const quality = (rankingScore(candidate.score, candidate.skill_override) / 10) * settings.quality_weight
   const rotation = candidate.clubBookingsInWindow * settings.rotation_penalty
   return quality - rotation
 }

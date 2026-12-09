@@ -38,7 +38,7 @@ import {
   openRequirementEnergyLevelsAction,
   openRequirementSkillLevelAction,
 } from '../actions'
-import { SKILL_REQUIREMENT_LABELS } from '@/lib/artist-score'
+import { skillRequirementLabel } from '@/lib/artist-score'
 import { formatDuration, MAX_SPOT_DURATION, MIN_SPOT_DURATION } from '@/lib/spot-duration'
 import { RebookChoiceDialog } from '@/components/admin/rebook-choice-dialog'
 import type { RequirementCompensationType, RequirementEnergy, RequirementGender, SkillLevel } from '@/types/database'
@@ -65,7 +65,7 @@ type Requirement = {
   lineup_position: number
   energy_level: RequirementEnergy
   required_gender: RequirementGender
-  min_skill_level: SkillLevel | null
+  min_skill: SkillLevel | null
   /** Minutter på scenen. Null = ikke satt. */
   duration_minutes: number | null
   /** Satt etter «Remove»: plassen venter på at bookeren velger. Se migrasjon 094. */
@@ -173,8 +173,8 @@ function requirementSummary(requirement: Requirement, currency: string) {
   return [
     `Energy ${ENERGY_LABELS[requirement.energy_level] ?? requirement.energy_level}`,
     `Gender ${GENDER_LABELS[requirement.required_gender] ?? requirement.required_gender}`,
-    ...(requirement.min_skill_level && requirement.min_skill_level !== 'low'
-      ? [`Skill ${SKILL_REQUIREMENT_LABELS[requirement.min_skill_level]}`]
+    ...(requirement.min_skill && requirement.min_skill > 1
+      ? [`Skill ${skillRequirementLabel(requirement.min_skill)}`]
       : []),
     ...(formatDuration(requirement.duration_minutes) ? [`Duration ${formatDuration(requirement.duration_minutes)}`] : []),
     fee,
@@ -383,7 +383,7 @@ export function LineupTab({
       fd.set('quantity', String(req.quantity))
       fd.set('energy_level', req.energy_level)
       fd.set('required_gender', req.required_gender)
-      fd.set('min_skill_level', req.min_skill_level ?? 'low')
+      fd.set('min_skill', req.min_skill == null ? '' : String(req.min_skill))
       fd.set('duration_minutes', req.duration_minutes == null ? '' : String(req.duration_minutes))
       fd.set('compensation_type', req.compensation_type ?? '')
       // Beløpet ligger i minor units her, og handlingen ganger opp igjen.

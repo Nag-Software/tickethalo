@@ -1,4 +1,4 @@
-import { SKILL_LEVEL_LABELS } from '@/lib/artist-score'
+import { skillLevelLabel } from '@/lib/artist-score'
 import type { ArtistStatus, EnergyLevel, SkillLevel } from '@/types/database'
 
 /**
@@ -54,12 +54,11 @@ export function GuestBadge() {
   return <span className={`${BASE} bg-sky-100 text-sky-700 dark:bg-sky-900/40 dark:text-sky-400`}>Guest</span>
 }
 
-// High er grønt og Low gult, overalt nivået vises: profilen, køen og listene.
-const SKILL_COLORS: Record<SkillLevel, string> = {
-  high: 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400',
-  medium: 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
-  low: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400',
-}
+// 5–6 er grønt og 1–2 gult, overalt nivået vises: profilen, køen og listene.
+const HIGH = 'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400'
+const MIDDLE = 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300'
+const LOW = 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400'
+const SKILL_COLORS: Record<SkillLevel, string> = { 1: LOW, 2: LOW, 3: MIDDLE, 4: MIDDLE, 5: HIGH, 6: HIGH }
 
 /**
  * Nivået klubbens vurderinger har gitt komikeren. Scoren selv vises aldri for
@@ -68,7 +67,7 @@ const SKILL_COLORS: Record<SkillLevel, string> = {
 export function SkillLevelBadge({ level, compact = false }: { level: SkillLevel; compact?: boolean }) {
   return (
     <span className={`${BASE} ${SKILL_COLORS[level]}`}>
-      {compact ? SKILL_LEVEL_LABELS[level] : `Skill: ${SKILL_LEVEL_LABELS[level]}`}
+      {compact ? `Skill ${skillLevelLabel(level)}` : `Skill level: ${skillLevelLabel(level)}`}
     </span>
   )
 }

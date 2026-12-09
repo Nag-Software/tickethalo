@@ -36,7 +36,7 @@ function spot(id: string, overrides: Partial<WaveRequirement> = {}): WaveRequire
     role_name: 'Stand-up',
     energy_level: 'any',
     required_gender: 'any',
-    min_skill_level: null,
+    min_skill: null,
     quantity: 1,
     lineup_position: 1,
     submissions_open: false,
@@ -102,7 +102,7 @@ describe('which spots get offers now', () => {
     const [row] = waveEntries({
       ...base,
       pool: [comedian('weak', { score: 2 }), comedian('ok', { score: 5 }), comedian('strong', { score: 9 })],
-      requirements: [spot('s1', { min_skill_level: 'medium' })],
+      requirements: [spot('s1', { min_skill: 3 })],
     })
     expect(row.candidateCount).toBe(2)
   })
@@ -155,7 +155,7 @@ describe('the wave', () => {
       comedian('weak', { score: 3 }),
       comedian('ok', { score: 5 }),
     ]
-    const req = spot('s1', { min_skill_level: 'medium' })
+    const req = spot('s1', { min_skill: 3 })
     const result = planOfferWave({ entries: [entry(req, pool)], pool, involved: new Set(['involved']), settings })
     expect(picks(result)).toEqual(['s1:ok'])
   })

@@ -11,7 +11,7 @@ export type { SkillLevel }
  *
  * Scoren avgjør først og fremst rekkefølgen i køen — se `candidatePoints`
  * i lib/booking-rules.ts. Den kvalifiserer bare på én måte: bookeren kan sette
- * et minste skill level på en plass (`min_skill_level`), og nivået er avledet
+ * et minste skill level på en plass (`min_skill`), og nivået er avledet
  * av scoren (`skillLevelFromScore`). Uten et slikt krav stenger scoren ingen
  * ute. Det er alltid klubbens egen score som teller, aldri den globale.
  */
@@ -104,53 +104,65 @@ export function formatScore(score: number | null | undefined): string {
 // ─── Skill level ─────────────────────────────────────────────────────────
 
 /**
- * Low, Medium eller High — scoren slik bookeren ser den.
+ * Skill level 1–6, som et terningkast — scoren slik bookeren ser den.
  *
  * Bookerne ville ha et nivå å sette krav etter, men et tall med desimaler er
  * både for presist og for lett å lese som en dom over personen. Nivået
- * avledes av klubbens egen score.
+ * avledes av klubbens egen score (Auto), og en som ikke er vurdert, står på 3.
  *
- * Klubben kan likevel sette nivået selv (migrasjon 098): en ny komiker står
- * på 5,0 = Medium til noen har vurdert hen, og klubben kjenner ofte komikeren
- * fra før. Valget vinner over scoren til klubben setter det tilbake til Auto.
- * Bruk `effectiveSkillLevel` overalt nivået vises eller sjekkes.
+ * Klubben kan sette nivået selv (`club_artists.skill_override`, migrasjon
+ * 104): klubben kjenner ofte komikeren fra før. Valget vinner over scoren til
+ * klubben setter det tilbake til Auto. Bruk `effectiveSkillLevel` overalt
+ * nivået vises eller sjekkes.
+ *
+ * Gamle Low / Medium / High ble 3 / 4 / 5 (migrasjon 104).
  */
+
+export const SKILL_LEVELS: SkillLevel[] = [1, 2, 3, 4, 5, 6]
 
 /**
- * Grensene, ett sted.
+ * Grensene på scoren (0–10), ett sted. Tallet er nedre grense for nivået,
+ * og hører til nivået: 6,0 er 4, 5,9 er 3.
  *
- * Under 4 er Low, over 7 er High, og alt imellom — også nøyaktig 4,0 og 7,0 —
- * er Medium. Den som ikke er vurdert ennå (5,0), er Medium. Én sterk kveld
- * (6,7) holder ikke til High; to sterke (8,3) gjør det. To svake (1,7) gir Low.
+ * | Vurderinger          | Score | Nivå |
+ * |----------------------|-------|------|
+ * | Svakt, svakt         | 1,7   | 1    |
+ * | Svakt                | 3,3   | 2    |
+ * | Ingen / middels      | 5,0   | 3    |
+ * | Sterkt               | 6,7   | 4    |
+ * | Sterkt, sterkt       | 8,3   | 5    |
+ * | Sterkt × 3           | 10,0  | 6    |
+ *
+ * Nivå 3 spenner fra 4 til 6, så én middels kveld blant flere ikke flytter
+ * en nøytral komiker.
  */
-export const SKILL_THRESHOLDS = { medium: 4, high: 7 } as const
-
-export const SKILL_LEVELS: SkillLevel[] = ['low', 'medium', 'high']
-
-export const SKILL_LEVEL_LABELS: Record<SkillLevel, string> = {
-  low: 'Low',
-  medium: 'Medium',
-  high: 'High',
+export const SKILL_SCORE_FLOORS: Record<Exclude<SkillLevel, 1>, number> = {
+  2: 2,
+  3: 4,
+  4: 6,
+  5: 7.5,
+  6: 9,
 }
 
-/**
- * Minstekravet på en plass, slik bookeren velger og leser det. «Low or
- * higher» og «Only High» ble lest om hverandre — «higher» og «High» ligner
- * for mye (ClickUp 869fm9avq). «(or better)» sier det samme uten å gjenta ordet.
- */
-export const SKILL_REQUIREMENT_LABELS: Record<SkillLevel, string> = {
-  low: 'Low (or better)',
-  medium: 'Medium (or better)',
-  high: 'High',
+/** Nivået en komiker uten vurderinger står på. */
+export const DEFAULT_SKILL_LEVEL: SkillLevel = 3
+
+export function skillLevelLabel(level: SkillLevel): string {
+  return String(level)
 }
 
-const SKILL_RANK: Record<SkillLevel, number> = { low: 0, medium: 1, high: 2 }
+/** Minstekravet på en plass, slik bookeren velger og leser det. */
+export function skillRequirementLabel(level: SkillLevel): string {
+  return level === 6 ? '6' : `${level} or higher`
+}
 
 export function skillLevelFromScore(score: number | null | undefined): SkillLevel {
   const value = score == null || !Number.isFinite(Number(score)) ? NEUTRAL_SCORE : Number(score)
-  if (value < SKILL_THRESHOLDS.medium) return 'low'
-  if (value > SKILL_THRESHOLDS.high) return 'high'
-  return 'medium'
+  let level: SkillLevel = 1
+  for (const candidate of [2, 3, 4, 5, 6] as const) {
+    if (value >= SKILL_SCORE_FLOORS[candidate]) level = candidate
+  }
+  return level
 }
 
 /**
@@ -165,20 +177,49 @@ export function effectiveSkillLevel(
 }
 
 /**
- * Om komikeren holder til plassens minstekrav. Null og `low` slipper alle inn.
- * `override` er klubbens eget valg av nivå — se `effectiveSkillLevel`.
+ * Om komikeren holder til plassens minstekrav: nivået er tallet eller høyere.
+ * Null og 1 slipper alle inn. `override` er klubbens eget valg av nivå — se
+ * `effectiveSkillLevel`.
  */
 export function meetsSkillLevel(
   score: number | null | undefined,
   minimum: SkillLevel | null | undefined,
   override?: SkillLevel | null,
 ): boolean {
-  if (!minimum || minimum === 'low') return true
-  return SKILL_RANK[effectiveSkillLevel(score, override)] >= SKILL_RANK[minimum]
+  if (!isSkillLevel(minimum) || minimum <= 1) return true
+  return effectiveSkillLevel(score, override) >= minimum
+}
+
+/**
+ * Scoren køen rangerer etter (0–10).
+ *
+ * Auto: klubbens egen score, som før. Har klubben satt nivået selv, teller
+ * midten av nivåets spenn i stedet — ellers ville en komiker klubben har
+ * satt til 6, stått bak en på Auto med 5 i rangeringen.
+ */
+export function rankingScore(score: number, override: SkillLevel | null | undefined): number {
+  if (!isSkillLevel(override)) return score
+  return SKILL_MIDPOINTS[override]
+}
+
+const SKILL_MIDPOINTS: Record<SkillLevel, number> = {
+  1: 1,
+  2: 3,
+  3: 5,
+  4: 6.75,
+  5: 8.25,
+  6: 9.5,
 }
 
 export function isSkillLevel(value: unknown): value is SkillLevel {
-  return value === 'low' || value === 'medium' || value === 'high'
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 6
+}
+
+/** Fra et skjema eller databasen: «4» og 4 blir 4, alt annet null. */
+export function toSkillLevel(value: unknown): SkillLevel | null {
+  if (value == null || value === '') return null
+  const number = typeof value === 'number' ? value : Number(value)
+  return isSkillLevel(number) ? number : null
 }
 
 // ─── Global score ────────────────────────────────────────────────────────

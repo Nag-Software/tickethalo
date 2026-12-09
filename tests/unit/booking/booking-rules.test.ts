@@ -78,22 +78,22 @@ describe('hard requirements', () => {
     expect(requirementBlocker(lowEnergyStandUp, standUpSpot)).toBeNull()
   })
 
-  it('lets an unreviewed comedian (5,0 = Medium) through Medium (or better), but not High', () => {
-    expect(matchesHardRequirements(lowEnergyStandUp, { ...standUpSpot, min_skill_level: 'medium' })).toBe(true)
-    expect(matchesHardRequirements(lowEnergyStandUp, { ...standUpSpot, min_skill_level: 'high' })).toBe(false)
+  it('lets an unreviewed comedian (5,0 = 3) through 3 or higher, but not 4', () => {
+    expect(matchesHardRequirements(lowEnergyStandUp, { ...standUpSpot, min_skill: 3 })).toBe(true)
+    expect(matchesHardRequirements(lowEnergyStandUp, { ...standUpSpot, min_skill: 4 })).toBe(false)
   })
 
-  it('lets everyone through when no skill level is set, or Low (or better)', () => {
+  it('lets everyone through when no skill level is set, or 1 or higher', () => {
     const weak: MatchableArtist = { ...lowEnergyStandUp, score: 0 }
     expect(matchesHardRequirements(weak, standUpSpot)).toBe(true)
-    expect(matchesHardRequirements(weak, { ...standUpSpot, min_skill_level: null })).toBe(true)
-    expect(matchesHardRequirements(weak, { ...standUpSpot, min_skill_level: 'low' })).toBe(true)
-    expect(matchesHardRequirements(weak, { ...standUpSpot, min_skill_level: 'medium' })).toBe(false)
+    expect(matchesHardRequirements(weak, { ...standUpSpot, min_skill: null })).toBe(true)
+    expect(matchesHardRequirements(weak, { ...standUpSpot, min_skill: 1 })).toBe(true)
+    expect(matchesHardRequirements(weak, { ...standUpSpot, min_skill: 2 })).toBe(false)
   })
 
   it('names skill as the blocker, and only after role, energy and gender', () => {
     const weak: MatchableArtist = { ...lowEnergyStandUp, score: 1.7 }
-    const strict: HardRequirement = { ...standUpSpot, min_skill_level: 'high' }
+    const strict: HardRequirement = { ...standUpSpot, min_skill: 5 }
     expect(requirementBlocker(weak, strict)).toBe('skill')
     expect(requirementBlocker({ ...weak, gender: 'woman' }, strict)).toBe('gender')
     expect(requirementBlocker({ ...weak, score: 8.3 }, strict)).toBeNull()
@@ -101,11 +101,11 @@ describe('hard requirements', () => {
 
   it('uses the level the club set over the score', () => {
     const unrated: MatchableArtist = { ...lowEnergyStandUp, score: 5 }
-    const strict: HardRequirement = { ...standUpSpot, min_skill_level: 'high' }
+    const strict: HardRequirement = { ...standUpSpot, min_skill: 5 }
     expect(requirementBlocker(unrated, strict)).toBe('skill')
-    expect(requirementBlocker({ ...unrated, skill_level_override: 'high' }, strict)).toBeNull()
-    expect(requirementBlocker({ ...unrated, score: 8.3, skill_level_override: 'medium' }, strict)).toBe('skill')
-    expect(requirementBlocker({ ...unrated, skill_level_override: null }, strict)).toBe('skill')
+    expect(requirementBlocker({ ...unrated, skill_override: 5 }, strict)).toBeNull()
+    expect(requirementBlocker({ ...unrated, score: 8.3, skill_override: 4 }, strict)).toBe('skill')
+    expect(requirementBlocker({ ...unrated, skill_override: null }, strict)).toBe('skill')
   })
 
   it('reports the role first, because that is the one the booker cannot relax', () => {
@@ -182,6 +182,14 @@ describe('the queue', () => {
     expect(ranked.map((row) => row.id)).toEqual(['high', 'low'])
   })
 
+  it('ranks a level the club set by that level, not by the score behind it', () => {
+    const setToSix = candidate({ id: 'six', score: 5, skill_override: 6 })
+    const autoFive = candidate({ id: 'auto', score: 8.3 })
+    const setToTwo = candidate({ id: 'two', score: 9.8, skill_override: 2 })
+    expect(rankCandidates([setToTwo, autoFive, setToSix], settings).map((row) => row.id)).toEqual(['six', 'auto', 'two'])
+    expect(candidatePoints(setToSix, settings)).toBe(95)
+  })
+
   it('lets rotation beat a slightly better score', () => {
     const busy = candidate({ id: 'busy', score: 9, clubBookingsInWindow: 2 })
     const fresh = candidate({ id: 'fresh', score: 8 })
@@ -248,7 +256,7 @@ describe('pending offers the engine withdraws', () => {
     const result = pendingOffersToWithdraw({
       offers,
       bookableArtists: new Map([['artist-1', weak], ['artist-2', weak]]),
-      requirements: new Map([['spot-standup', { ...standUpSpot, min_skill_level: 'medium' as const }]]),
+      requirements: new Map([['spot-standup', { ...standUpSpot, min_skill: 3 as const }]]),
       excludedArtistIds: new Set(),
     })
     // Bookerens eget tilbud står: hen valgte komikeren, kanskje nettopp på tvers av nivået.

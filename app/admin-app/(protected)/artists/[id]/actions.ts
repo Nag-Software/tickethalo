@@ -8,7 +8,7 @@ import { isClubBookingType, saveClubArtistReview, type ClubArtistReview } from '
 import { clubRoleValues } from '@/lib/artist-roles'
 import { getClubSpotTypes } from '@/lib/spot-types-data'
 import { customSpotTypeNames } from '@/lib/spot-types'
-import { isSkillLevel } from '@/lib/artist-score'
+import { toSkillLevel } from '@/lib/artist-score'
 import { runAutomaticBookingForClub } from '@/lib/actions/booking'
 import { runAfterResponse } from '@/lib/background'
 import type { EnergyLevel } from '@/types/database'
@@ -64,9 +64,8 @@ export async function saveClubArtistReviewAction(formData: FormData) {
   }
 
   // «Auto» sendes som tom streng og betyr: følg scoren igjen.
-  if (formData.has('skill_level_override')) {
-    const value = formData.get('skill_level_override')
-    patch.skill_level_override = isSkillLevel(value) ? value : null
+  if (formData.has('skill_override')) {
+    patch.skill_override = toSkillLevel(formData.get('skill_override'))
   }
 
   if (formData.has('admin_notes')) {
@@ -86,7 +85,7 @@ export async function saveClubArtistReviewAction(formData: FormData) {
   if (
     patch.category !== undefined
     || patch.admin_energy_level !== undefined
-    || patch.skill_level_override !== undefined
+    || patch.skill_override !== undefined
     || patch.booking_type !== undefined
   ) {
     runAfterResponse(`club-review-${artistId}`, async () => {

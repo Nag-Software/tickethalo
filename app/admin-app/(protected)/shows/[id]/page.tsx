@@ -239,7 +239,7 @@ export default async function ShowDetailPage({
         role_name: requirement.role_name,
         energy_level: 'any',
         required_gender: requirement.required_gender ?? 'any',
-        min_skill_level: (requirement.min_skill_level ?? null) as SkillLevel | null,
+        min_skill: (requirement.min_skill ?? null) as SkillLevel | null,
       }
       const baseMatches = automationCandidates.filter((artist) => matchesHardRequirements(artist, openEnergy))
       const strictCount = baseMatches.filter((artist) => artist.admin_energy_level === requirement.energy_level).length
@@ -256,8 +256,8 @@ export default async function ShowDetailPage({
   const skillRelaxationSuggestions = Object.fromEntries(
     (requirements ?? []).flatMap((requirement) => {
       const status = reqFillStatus.find((row) => row.id === requirement.id)
-      const minimum = (requirement.min_skill_level ?? null) as SkillLevel | null
-      if (!status || status.isFull || status.pendingOffers > 0 || !minimum || minimum === 'low') return []
+      const minimum = (requirement.min_skill ?? null) as SkillLevel | null
+      if (!status || status.isFull || status.pendingOffers > 0 || !minimum || minimum <= 1) return []
 
       const criteria = {
         role_name: requirement.role_name,
@@ -265,7 +265,7 @@ export default async function ShowDetailPage({
         required_gender: requirement.required_gender ?? 'any',
       }
       const strictCount = automationCandidates
-        .filter((artist) => matchesHardRequirements(artist, { ...criteria, min_skill_level: minimum })).length
+        .filter((artist) => matchesHardRequirements(artist, { ...criteria, min_skill: minimum })).length
       const openCount = automationCandidates.filter((artist) => matchesHardRequirements(artist, criteria)).length
 
       return strictCount === 0 && openCount > 0
@@ -286,7 +286,7 @@ export default async function ShowDetailPage({
       }
       const withoutSkill = selectableArtists.filter((artist) => matchesHardRequirements(artist, criteria))
       const total = withoutSkill.filter((artist) =>
-        matchesHardRequirements(artist, { ...criteria, min_skill_level: (requirement.min_skill_level ?? null) as SkillLevel | null }),
+        matchesHardRequirements(artist, { ...criteria, min_skill: (requirement.min_skill ?? null) as SkillLevel | null }),
       ).length
       return [requirement.id, { total, withoutSkill: withoutSkill.length }]
     })
@@ -462,7 +462,7 @@ export default async function ShowDetailPage({
                   r.role_name,
                   r.energy_level,
                   r.required_gender ?? 'any',
-                  r.min_skill_level ?? '',
+                  r.min_skill ?? '',
                   r.duration_minutes ?? '',
                   r.compensation_type ?? '',
                   r.compensation_amount ?? '',
@@ -477,7 +477,7 @@ export default async function ShowDetailPage({
                   role_name: r.role_name,
                   energy_level: r.energy_level as RequirementEnergy,
                   required_gender: (r.required_gender ?? 'any') as RequirementGender,
-                  min_skill_level: (r.min_skill_level ?? null) as SkillLevel | null,
+                  min_skill: (r.min_skill ?? null) as SkillLevel | null,
                   duration_minutes: r.duration_minutes ?? null,
                   compensation_type: (r.compensation_type ?? null) as RequirementCompensationType | null,
                   compensation_amount: r.compensation_amount ?? null,
@@ -499,7 +499,7 @@ export default async function ShowDetailPage({
                   lineup_position: r.lineup_position,
                   energy_level: r.energy_level as RequirementEnergy,
                   required_gender: (r.required_gender ?? 'any') as RequirementGender,
-                  min_skill_level: (r.min_skill_level ?? null) as SkillLevel | null,
+                  min_skill: (r.min_skill ?? null) as SkillLevel | null,
                   duration_minutes: r.duration_minutes ?? null,
                   rebook_paused_at: r.rebook_paused_at ?? null,
                   auto_started_at: r.auto_started_at ?? null,

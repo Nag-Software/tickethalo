@@ -20,7 +20,7 @@ import type {
   QueueComedian,
   QueueOfferState,
 } from '@/lib/booking-engine'
-import { SKILL_REQUIREMENT_LABELS } from '@/lib/artist-score'
+import { skillRequirementLabel } from '@/lib/artist-score'
 import { getLineupQueueAction, saveLineupQueueAction, startBookingAction } from '../actions'
 import { LineupCallout } from './lineup-ui'
 
@@ -479,8 +479,8 @@ function SpotQueue({
   const [dropIndex, setDropIndex] = React.useState<number | null>(null)
   const [adding, setAdding] = React.useState(false)
 
-  // Low slipper alle inn, så her står det rett ut.
-  const criterion = spot.minSkillLevel && spot.minSkillLevel !== 'low' ? SKILL_REQUIREMENT_LABELS[spot.minSkillLevel] : 'Any skill level'
+  // 1 slipper alle inn, så her står det rett ut.
+  const criterion = spot.minSkillLevel && spot.minSkillLevel > 1 ? `Skill ${skillRequirementLabel(spot.minSkillLevel)}` : 'Any skill level'
   // En pauset plass kan ordnes før bookeren velger «Auto-book new» — det er
   // nettopp da køen betyr noe.
   // En plass som ikke er startet, er ikke med i det som lagres (`activeSpots`),

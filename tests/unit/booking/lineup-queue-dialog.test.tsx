@@ -32,7 +32,7 @@ function comedian(name: string): QueueComedian {
     name,
     initials: name.slice(0, 2).toUpperCase(),
     imageUrl: null,
-    skillLevel: 'medium',
+    skillLevel: 3,
     lastClubBookingDate: null,
   }
 }

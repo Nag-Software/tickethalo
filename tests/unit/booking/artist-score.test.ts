@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { effectiveSkillLevel, formatScore, globalScore, meetsSkillLevel, NEUTRAL_SCORE, scoreFromRatings, SKILL_LEVELS, SKILL_REQUIREMENT_LABELS, skillLevelFromScore } from '@/lib/artist-score'
+import { effectiveSkillLevel, formatScore, globalScore, meetsSkillLevel, NEUTRAL_SCORE, scoreFromRatings, rankingScore, SKILL_LEVELS, skillLevelFromScore, skillRequirementLabel, toSkillLevel } from '@/lib/artist-score'
 import type { PerformanceRating } from '@/types/database'
 
 const repeat = (rating: PerformanceRating, times: number): PerformanceRating[] =>
@@ -69,47 +69,61 @@ describe('scoren som tekst', () => {
   })
 })
 
-// Tersklene er bestemt av eieren 2026-10-20: under 4 Low, over 7 High.
+// Skill level 1–6, som terningkast (ClickUp 2026-12-09). 3 for den som ikke
+// er vurdert; gamle Low / Medium / High ble 3 / 4 / 5 (migrasjon 104).
 describe('skill level fra scoren', () => {
-  it('følger tersklene, med 4,0 og 7,0 som Medium', () => {
-    expect(skillLevelFromScore(0)).toBe('low')
-    expect(skillLevelFromScore(3.9)).toBe('low')
-    expect(skillLevelFromScore(4)).toBe('medium')
-    expect(skillLevelFromScore(7)).toBe('medium')
-    expect(skillLevelFromScore(7.1)).toBe('high')
-    expect(skillLevelFromScore(10)).toBe('high')
+  it('følger grensene, med grensen som del av nivået over', () => {
+    expect(skillLevelFromScore(0)).toBe(1)
+    expect(skillLevelFromScore(1.9)).toBe(1)
+    expect(skillLevelFromScore(2)).toBe(2)
+    expect(skillLevelFromScore(3.9)).toBe(2)
+    expect(skillLevelFromScore(4)).toBe(3)
+    expect(skillLevelFromScore(5.9)).toBe(3)
+    expect(skillLevelFromScore(6)).toBe(4)
+    expect(skillLevelFromScore(7.4)).toBe(4)
+    expect(skillLevelFromScore(7.5)).toBe(5)
+    expect(skillLevelFromScore(8.9)).toBe(5)
+    expect(skillLevelFromScore(9)).toBe(6)
+    expect(skillLevelFromScore(10)).toBe(6)
   })
 
-  it('gir Medium til den som ikke er vurdert ennå', () => {
-    expect(skillLevelFromScore(NEUTRAL_SCORE)).toBe('medium')
-    expect(skillLevelFromScore(scoreFromRatings([]))).toBe('medium')
-    expect(skillLevelFromScore(null)).toBe('medium')
+  it('gir 3 til den som ikke er vurdert ennå', () => {
+    expect(skillLevelFromScore(NEUTRAL_SCORE)).toBe(3)
+    expect(skillLevelFromScore(scoreFromRatings([]))).toBe(3)
+    expect(skillLevelFromScore(null)).toBe(3)
   })
 
-  it('krever to sterke kvelder for High, og to svake gir Low', () => {
-    expect(skillLevelFromScore(scoreFromRatings(['strong']))).toBe('medium')
-    expect(skillLevelFromScore(scoreFromRatings(['strong', 'strong']))).toBe('high')
-    expect(skillLevelFromScore(scoreFromRatings(['weak', 'weak']))).toBe('low')
+  it('flytter seg med vurderingene etter showet', () => {
+    expect(skillLevelFromScore(scoreFromRatings(['strong']))).toBe(4)
+    expect(skillLevelFromScore(scoreFromRatings(['strong', 'strong']))).toBe(5)
+    expect(skillLevelFromScore(scoreFromRatings(['strong', 'strong', 'strong']))).toBe(6)
+    expect(skillLevelFromScore(scoreFromRatings(['weak']))).toBe(2)
+    expect(skillLevelFromScore(scoreFromRatings(['weak', 'weak']))).toBe(1)
   })
 
-  it('slipper inn nivået og alt over', () => {
+  it('slipper inn tallet og alt over', () => {
     expect(meetsSkillLevel(2, null)).toBe(true)
-    expect(meetsSkillLevel(2, 'low')).toBe(true)
-    expect(meetsSkillLevel(2, 'medium')).toBe(false)
-    expect(meetsSkillLevel(5, 'medium')).toBe(true)
-    expect(meetsSkillLevel(8, 'medium')).toBe(true)
-    expect(meetsSkillLevel(7, 'high')).toBe(false)
-    expect(meetsSkillLevel(7.1, 'high')).toBe(true)
+    expect(meetsSkillLevel(2, 1)).toBe(true)
+    expect(meetsSkillLevel(5, 3)).toBe(true)
+    expect(meetsSkillLevel(5, 4)).toBe(false)
+    expect(meetsSkillLevel(6, 4)).toBe(true)
+    expect(meetsSkillLevel(8.9, 6)).toBe(false)
+    expect(meetsSkillLevel(9, 6)).toBe(true)
   })
 
-  // ClickUp 869fm9avq: «higher» og «High» ble lest om hverandre.
-  it('navngir minstekravet uten å gjenta «high»', () => {
-    expect(SKILL_LEVELS.map((level) => SKILL_REQUIREMENT_LABELS[level])).toEqual([
-      'Low (or better)',
-      'Medium (or better)',
-      'High',
+  it('navngir minstekravet som «tallet eller høyere»', () => {
+    expect(SKILL_LEVELS.map(skillRequirementLabel)).toEqual([
+      '1 or higher', '2 or higher', '3 or higher', '4 or higher', '5 or higher', '6',
     ])
-    expect(Object.values(SKILL_REQUIREMENT_LABELS).filter((label) => /high/i.test(label))).toEqual(['High'])
+  })
+
+  it('leser tallet fra skjemaet og databasen, og ingenting annet', () => {
+    expect(toSkillLevel('4')).toBe(4)
+    expect(toSkillLevel(6)).toBe(6)
+    expect(toSkillLevel('')).toBeNull()
+    expect(toSkillLevel('7')).toBeNull()
+    expect(toSkillLevel('medium')).toBeNull()
+    expect(toSkillLevel(2.5)).toBeNull()
   })
 })
 
@@ -143,24 +157,32 @@ describe('den globale scoren', () => {
 
 describe('skill level set by the club', () => {
   it('follows the score when the club has not set it', () => {
-    expect(effectiveSkillLevel(5, null)).toBe('medium')
-    expect(effectiveSkillLevel(8.3, undefined)).toBe('high')
+    expect(effectiveSkillLevel(5, null)).toBe(3)
+    expect(effectiveSkillLevel(8.3, undefined)).toBe(5)
   })
 
   it('lets the club set the level over the score, both ways', () => {
-    expect(effectiveSkillLevel(5, 'high')).toBe('high')
-    expect(effectiveSkillLevel(8.3, 'low')).toBe('low')
+    expect(effectiveSkillLevel(5, 6)).toBe(6)
+    expect(effectiveSkillLevel(8.3, 2)).toBe(2)
   })
 
   it('ignores a value that is not a level', () => {
-    expect(effectiveSkillLevel(5, 'expert' as never)).toBe('medium')
+    expect(effectiveSkillLevel(5, 'medium' as never)).toBe(3)
+    expect(effectiveSkillLevel(5, 7 as never)).toBe(3)
   })
 
   it('uses the club level against the spot minimum', () => {
-    expect(meetsSkillLevel(5, 'high')).toBe(false)
-    expect(meetsSkillLevel(5, 'high', 'high')).toBe(true)
-    expect(meetsSkillLevel(8.3, 'medium', 'low')).toBe(false)
-    expect(meetsSkillLevel(8.3, 'low', 'low')).toBe(true)
-    expect(meetsSkillLevel(2, null, 'low')).toBe(true)
+    expect(meetsSkillLevel(5, 5)).toBe(false)
+    expect(meetsSkillLevel(5, 5, 5)).toBe(true)
+    expect(meetsSkillLevel(8.3, 4, 3)).toBe(false)
+    expect(meetsSkillLevel(2, null, 1)).toBe(true)
+  })
+
+  it('ranks a club-set level by the middle of that level, and Auto by the score', () => {
+    expect(rankingScore(6.2, null)).toBe(6.2)
+    expect(rankingScore(5, 6)).toBe(9.5)
+    expect(rankingScore(9.8, 3)).toBe(5)
+    // Midten av hvert nivå gir samme nivå tilbake.
+    for (const level of SKILL_LEVELS) expect(skillLevelFromScore(rankingScore(0, level))).toBe(level)
   })
 })

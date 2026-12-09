@@ -16,7 +16,7 @@ import {
 import { isRushMode, lineupDeadlineAt, offerExpiresAt, offerTarget } from '@/lib/booking-schedule'
 import { lineupDeadlineDaysFor, type BookingSettings } from '@/lib/booking-settings'
 import { loadBookingSettings } from '@/lib/booking-settings-store'
-import { effectiveSkillLevel, type SkillLevel } from '@/lib/artist-score'
+import { DEFAULT_SKILL_LEVEL, effectiveSkillLevel, type SkillLevel } from '@/lib/artist-score'
 import type { ArtistGender, EnergyLevel, RequirementCompensationType } from '@/types/database'
 import { EMPTY_REVIEW, autoBookable, clubArtistReviews, withClubReview, type ClubArtistReview } from '@/lib/club-artist-profile'
 import { normalizeArtistRoleList } from '@/lib/artist-roles'
@@ -145,7 +145,7 @@ export type Candidate = {
   /** Snittet av klubbens egne vurderinger, 0–10. Se lib/artist-reviews.ts. */
   score: number
   /** Klubbens eget valg av nivå. Null = følg scoren. Se `effectiveSkillLevel`. */
-  skill_level_override: SkillLevel | null
+  skill_override: SkillLevel | null
   /** Bekreftede plasser i samme klubb innenfor rotasjonsvinduet. */
   clubBookingsInWindow: number
   lastClubBookingDate: string | null
@@ -351,7 +351,7 @@ async function loadCandidates(
     gender: (artist.gender ?? null) as ArtistGender | null,
     category: artist.category,
     score: artist.score,
-    skill_level_override: artist.skill_level_override ?? null,
+    skill_override: artist.skill_override ?? null,
     applied: applied.has(artist.id),
     clubBookingsInWindow: rotationCount.get(artist.id) ?? 0,
     lastClubBookingDate: lastClubBooking.get(artist.id) ?? null,
@@ -373,7 +373,7 @@ export type EngineRequirement = {
   lineup_position: number
   energy_level: string
   required_gender: string
-  min_skill_level: SkillLevel | null
+  min_skill: SkillLevel | null
   submissions_open: boolean | null
   auto_started_at: string | null
   rebook_paused_at: string | null
@@ -470,7 +470,7 @@ async function loadShowPlan(
   // og da foreslo «Book line-up» ingen.
   const requirements = (requirementRows as unknown as EngineRequirement[]).map((req) => ({
     ...req,
-    min_skill_level: req.min_skill_level ?? null,
+    min_skill: req.min_skill ?? null,
     // Start booking er dag 1 for hver plass som ikke tar imot søknader —
     // samme regel som `startAutoBooking`. Bare for plassene starten gjelder:
     // alle på et utkast, de valgte på kortet for resten av plassene, og
@@ -864,7 +864,7 @@ export async function getLineupQueue(
       name,
       initials: initialsOf(name),
       imageUrl: candidate.profile_image_url,
-      skillLevel: effectiveSkillLevel(candidate.score, candidate.skill_level_override),
+      skillLevel: effectiveSkillLevel(candidate.score, candidate.skill_override),
       lastClubBookingDate: candidate.lastClubBookingDate,
       applied: candidate.applied,
     }
@@ -884,7 +884,7 @@ export async function getLineupQueue(
     if (candidate) return toComedian(candidate)
     const row = missingById.get(artistId)
     const name = row ? row.stage_name?.trim() || row.full_name : 'Comedian'
-    return { artistId, name, initials: initialsOf(name), imageUrl: row?.profile_image_url ?? null, skillLevel: 'medium', lastClubBookingDate: null }
+    return { artistId, name, initials: initialsOf(name), imageUrl: row?.profile_image_url ?? null, skillLevel: DEFAULT_SKILL_LEVEL, lastClubBookingDate: null }
   }
 
   const tomorrow = new Date(plan.now.getTime() + DAY_MS)
@@ -926,7 +926,7 @@ export async function getLineupQueue(
       requirementId: req.id,
       position: index + 1,
       roleName: req.role_name,
-      minSkillLevel: req.min_skill_level && req.min_skill_level !== 'low' ? req.min_skill_level : null,
+      minSkillLevel: req.min_skill && req.min_skill > 1 ? req.min_skill : null,
       durationMinutes: req.duration_minutes ?? null,
       matchCount: plan.pool.filter((candidate) => isEligibleForSpot(candidate, req, new Set())).length,
       // Åpen for søknader er ingen grunn lenger (migrasjon 102): plassen
