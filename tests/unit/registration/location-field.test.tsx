@@ -84,4 +84,27 @@ describe('location field', () => {
     fireEvent.click(use)
     expect(onChange).toHaveBeenCalledWith({ city: 'Kraków', country: 'PL' })
   })
+
+  it('never takes a country as the city: it shows that country’s cities instead', () => {
+    const { onChange, search } = renderField()
+    fireEvent.change(search, { target: { value: 'Norge' } })
+
+    expect(screen.getByRole('status')).toHaveTextContent('Norway is a country. Choose your city:')
+    expect(screen.getAllByRole('option')[0]).toHaveTextContent('Oslo')
+    expect(screen.queryByRole('button', { name: /isn.t listed/ })).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Another country')).not.toBeInTheDocument()
+
+    // Ingen by er valgt for dem: Enter gjør ingenting.
+    fireEvent.keyDown(search, { key: 'Enter' })
+    expect(onChange).not.toHaveBeenCalled()
+  })
+
+  it('asks for the city when the typed country has none in the list', () => {
+    const { onChange, search } = renderField()
+    fireEvent.change(search, { target: { value: 'poland' } })
+
+    expect(screen.getByRole('status')).toHaveTextContent('Poland is a country. Type the name of your city.')
+    expect(screen.queryByRole('button', { name: 'Use' })).not.toBeInTheDocument()
+    expect(onChange).not.toHaveBeenCalled()
+  })
 })

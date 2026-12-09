@@ -1,5 +1,5 @@
 import { isApprovedHeadshot } from '@/lib/headshot-check'
-import { lookupCountry, type CountryCode } from '@/lib/geo'
+import { countryFromName, lookupCountry, type CountryCode } from '@/lib/geo'
 import { normalizeLanguages } from '@/lib/languages'
 import { socialLinksFromForm } from '@/lib/social-links'
 import type { RegisterArtistInput } from '@/lib/actions/artist'
@@ -70,6 +70,12 @@ function validateSignupForm(formData: FormData, mode: ArtistSignupMode) {
 
   if (hasMissingText || !hasImage || !hasCountry || !hasLanguage) {
     throw new Error('Required fields missing')
+  }
+
+  // Location skal være en by. Et landnavn («Norway») gir ingen avstand å
+  // booke etter, så det regnes som et manglende felt.
+  if (countryFromName(optionalString(formData.get('city')))) {
+    throw new Error('City required, not a country')
   }
 
   if (mode === 'new-account') {

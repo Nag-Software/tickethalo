@@ -367,3 +367,46 @@ export function searchPlaces(query: string, places: Place[] = PLACES, limit = 8)
   const byLength = (a: Place, b: Place) => a.name.length - b.name.length
   return [...prefix.sort(byLength), ...contains.sort(byLength)].slice(0, limit)
 }
+
+/**
+ * Landnavn slik folk skriver dem i stedet for det engelske navnet i
+ * `COUNTRIES`: på eget språk, på norsk og vanlige kortformer. Bare for landene
+ * komikerne på plattformen kommer fra — resten fanges av det engelske navnet.
+ */
+const COUNTRY_NAME_ALIASES: Partial<Record<CountryCode, string[]>> = {
+  NO: ['Norge', 'Noreg', 'Norwegen'],
+  SE: ['Sverige', 'Schweden'],
+  DK: ['Danmark', 'Dänemark'],
+  FI: ['Suomi'],
+  IS: ['Ísland', 'Island'],
+  GB: ['UK', 'Great Britain', 'Britain', 'England', 'Scotland', 'Wales', 'Northern Ireland', 'Storbritannia', 'Skottland'],
+  IE: ['Irland', 'Éire', 'Eire'],
+  NL: ['Nederland', 'Holland', 'Niederlande'],
+  DE: ['Tyskland', 'Deutschland'],
+  FR: ['Frankrike'],
+  ES: ['Spania', 'España', 'Espana'],
+  US: ['USA', 'US', 'United States of America', 'America', 'Amerika'],
+  PL: ['Polen', 'Polska'],
+}
+
+/** Bystater: landnavnet er også byen, så det er et gyldig svar. */
+const CITY_STATES = new Set<CountryCode>(['SG', 'MC', 'LU', 'VA', 'SM', 'GI', 'HK', 'MO', 'KW', 'DJ'])
+
+const COUNTRY_BY_FOLDED_NAME = new Map<string, Country>()
+for (const country of COUNTRIES) {
+  if (CITY_STATES.has(country.code)) continue
+  COUNTRY_BY_FOLDED_NAME.set(foldName(country.name), country)
+  for (const alias of COUNTRY_NAME_ALIASES[country.code] ?? []) {
+    COUNTRY_BY_FOLDED_NAME.set(foldName(alias), country)
+  }
+}
+
+/**
+ * Landet teksten er navnet på, ellers ingenting. Stedvelgeren skal ha en by:
+ * «Norway» som by gir ingen avstand å booke etter, så et landnavn avvises både
+ * i skjemaet og på serveren.
+ */
+export function countryFromName(value: string | null | undefined): Country | undefined {
+  const folded = value ? foldName(value.replace(/\s+/g, ' ')) : ''
+  return folded ? COUNTRY_BY_FOLDED_NAME.get(folded) : undefined
+}

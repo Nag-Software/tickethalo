@@ -55,6 +55,17 @@ describe('parseArtistSignupForm', () => {
     expect(parsed.profile).toMatchObject({ city: 'Kraków', country: 'PL' })
   })
 
+  it('refuses a country as the city, in English or the local name', async () => {
+    expect(await codeFor(parseArtistSignupForm(form({ city: 'Norway' }), 'new-account'))).toBe('missing')
+    expect(await codeFor(parseArtistSignupForm(form({ city: ' norge ' }), 'new-account'))).toBe('missing')
+    expect(await codeFor(parseArtistSignupForm(form({ city: 'Poland', country: 'PL' }), 'new-account'))).toBe('missing')
+  })
+
+  it('still accepts a city-state, where the country is the city', async () => {
+    const parsed = await parseArtistSignupForm(form({ city: 'Singapore', country: 'SG' }), 'new-account')
+    expect(parsed.profile).toMatchObject({ city: 'Singapore', country: 'SG' })
+  })
+
   it('still refuses a country code that does not exist', async () => {
     expect(await codeFor(parseArtistSignupForm(form({ country: 'XX' }), 'new-account'))).not.toBe('ok')
   })

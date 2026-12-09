@@ -4,13 +4,20 @@ import { revalidatePath } from 'next/cache'
 import { redirect } from 'next/navigation'
 import { getCurrentArtist } from '@/lib/artist-portal'
 import { osloDateString } from '@/lib/booking-schedule'
-import { lookupCountry } from '@/lib/geo'
+import { countryFromName, lookupCountry } from '@/lib/geo'
 import { normalizeLanguages } from '@/lib/languages'
 import { socialLinksFromForm } from '@/lib/social-links'
 import { normalizeWhatsAppNumber } from '@/lib/whatsapp'
 
 export async function updateArtistProfileAction(formData: FormData) {
   const { artist, db } = await getCurrentArtist()
+
+  // Location skal være en by, ikke et land — se `countryFromName`. Sjekkes
+  // før bildet lastes opp, så en avvist lagring ikke etterlater noe.
+  if (countryFromName(textValue(formData.get('city')))) {
+    return { error: 'Choose the city you live in, not just the country.' }
+  }
+
   const imageFile = formData.get('profile_image_file')
   let profileImageUrl = artist.profile_image_url
 

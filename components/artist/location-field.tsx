@@ -14,6 +14,7 @@ import {
   COUNTRIES,
   FEATURED_COUNTRY_CODES,
   PLACES,
+  countryFromName,
   foldName,
   lookupCountry,
   lookupPlace,
@@ -93,10 +94,16 @@ export function LocationField({
     return () => controller.abort()
   }, [])
 
+  // Location skal være en by. Skriver man et land («Norway», «Norge»), vises
+  // byene i landet i stedet, og landet kan ikke brukes som by.
+  const typedCountry = useMemo(() => countryFromName(query), [query])
+
   // Vis byene i IP-landet først, deretter resten. PLACES er sortert med de
   // største byene først innen hvert land.
   const rows = useMemo<Place[]>(
     () => {
+      if (typedCountry) return PLACES.filter((place) => place.country === typedCountry.code)
+
       const rankedPlaces = detectedCountry
         ? [
             ...PLACES.filter((place) => place.country === detectedCountry),
@@ -109,7 +116,7 @@ export function LocationField({
 
       return query.trim() ? searchPlaces(query, rankedPlaces, 8) : rankedPlaces
     },
-    [detectedCountry, query]
+    [detectedCountry, query, typedCountry]
   )
 
   // Treffet øverst er markert mens man skriver, så Enter tar det. Uten søk
@@ -117,7 +124,9 @@ export function LocationField({
   // på feil rad i startlisten ga Bergen til folk som ikke bor der.
   const onQueryChange = (next: string) => {
     setQuery(next)
-    setActiveIndex(next.trim() ? 0 : NO_ROW)
+    // Et landnavn gir byene i landet, men ingen av dem er valgt: Enter skal
+    // ikke gi Oslo til den som skrev «Norway».
+    setActiveIndex(next.trim() && !countryFromName(next) ? 0 : NO_ROW)
     setPickCountry(false)
   }
 
@@ -139,7 +148,7 @@ export function LocationField({
   // Byen står ikke i listen: behold det de skrev og la dem velge landet.
   const selectUnlisted = (country: CountryCode) => {
     const city = query.trim().replace(/\s+/g, ' ')
-    if (!city) return
+    if (!city || countryFromName(city)) return
     onChange({ city, country })
     onOpenChange(false)
   }
@@ -233,6 +242,14 @@ export function LocationField({
             className="h-10 w-full shrink-0 rounded-xl bg-transparent px-3 text-[16px] outline-none ring-2 ring-inset ring-[var(--ev-line)] transition-[box-shadow] placeholder:text-[var(--ev-faint)] focus:ring-[var(--ev-accent-fill)] sm:text-[14px]"
           />
 
+          {typedCountry && (
+            <p role="status" className="px-1 text-[11px] text-[var(--ev-muted)]">
+              {rows.length > 0
+                ? `${typedCountry.name} is a country. Choose your city:`
+                : `${typedCountry.name} is a country. Type the name of your city.`}
+            </p>
+          )}
+
           {rows.length > 0 && (
             <div className="relative">
               <div
@@ -286,7 +303,7 @@ export function LocationField({
             </div>
           )}
 
-          {query.trim() && rows.length > 0 && !pickCountry && (
+          {query.trim() && !typedCountry && rows.length > 0 && !pickCountry && (
             <button
               type="button"
               onClick={() => setPickCountry(true)}
@@ -296,7 +313,7 @@ export function LocationField({
             </button>
           )}
 
-          {query.trim() && (rows.length === 0 || pickCountry) && (
+          {query.trim() && !typedCountry && (rows.length === 0 || pickCountry) && (
             <div className="grid shrink-0 gap-2 px-1">
               <p className="text-[11px] text-[var(--ev-muted)]">
                 {`Use “${query.trim()}” and pick the country it's in:`}
