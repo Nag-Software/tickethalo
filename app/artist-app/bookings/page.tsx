@@ -8,6 +8,8 @@ import { BookingOfferStatusToast } from '../booking-offers/status-toast'
 import { OfferButtons } from '@/components/artist/offer-buttons'
 import { Chip, Empty, PageHeader, Panel, Row, portalButton } from '@/components/artist/portal-ui'
 import { venueSuffix } from '@/lib/show-venue'
+import { canWithdrawFromSpot, SPOT_WITHDRAWAL_NOTICE_HOURS } from '@/lib/booking-schedule'
+import { WithdrawSpotButton } from '@/components/artist/withdraw-spot-button'
 
 const OFFER_STATUS_LABELS: Record<string, string> = {
   sent: 'Awaiting response',
@@ -205,6 +207,16 @@ export default async function ConfirmedBookingsPage({
                     <span className="text-[14px] font-medium tabular-nums">
                       {offerFee(spot)}
                     </span>
+                    {/* Avmelding fram til 48 timer før — etter det går det gjennom klubben. */}
+                    {spot.status === 'confirmed' && show && (!show.date || show.date >= today) && (
+                      canWithdrawFromSpot(show) ? (
+                        <WithdrawSpotButton spotId={spot.id} showTitle={show.title ?? 'the show'} />
+                      ) : (
+                        <span className="text-[12px] text-[var(--ev-faint)]">
+                          Less than {SPOT_WITHDRAWAL_NOTICE_HOURS} h to go — contact the club to withdraw
+                        </span>
+                      )
+                    )}
                   </div>
                 </Row>
               )

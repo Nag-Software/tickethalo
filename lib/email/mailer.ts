@@ -26,7 +26,7 @@ import {
   type EmailTemplate,
   type OfferTemplateInput,
 } from './templates'
-import { waitlistSpotOpenTemplate } from './templates'
+import { spotWithdrawalTemplate, waitlistSpotOpenTemplate } from './templates'
 
 export type EmailResult = { success: boolean; resendId?: string; error?: string }
 
@@ -527,4 +527,11 @@ export async function sendWaitlistSpotOpenEmail(opts: Parameters<typeof waitlist
   email: string
 }): Promise<EmailResult> {
   return sendArtistEmail('waitlist_spot_open', opts.email, waitlistSpotOpenTemplate(opts))
+}
+
+/** Til klubben: en komiker meldte seg av. Se lib/spot-withdrawal.ts. */
+export async function sendSpotWithdrawalEmail(opts: Parameters<typeof spotWithdrawalTemplate>[0] & {
+  email: string
+}): Promise<EmailResult> {
+  return sendArtistEmail('spot_withdrawal', opts.email, spotWithdrawalTemplate(opts))
 }

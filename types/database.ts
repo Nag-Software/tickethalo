@@ -1055,6 +1055,22 @@ export type ShowArtistBookingExclusion = {
   created_at: string
 }
 
+/** En komiker som meldte seg av en bekreftet plass — se migrasjon 106. */
+export type SpotWithdrawalDecision = 'rebook' | 'keep'
+
+export type SpotWithdrawal = {
+  id: string
+  confirmed_spot_id: string
+  show_id: string
+  show_requirement_id: string | null
+  artist_id: string
+  token: string
+  reason: string | null
+  decision: SpotWithdrawalDecision | null
+  decided_at: string | null
+  created_at: string
+}
+
 // ─────────────────────────────────────────────────────────────
 // Supabase Database generic type (supabase-js v2 format)
 // Fields with DB defaults are optional in Insert, all optional in Update.
@@ -1763,6 +1779,23 @@ export type Database = {
           created_at?: string
         }
         Update: Partial<ShowArtistBookingExclusion>
+        Relationships: []
+      }
+      spot_withdrawals: {
+        Row: SpotWithdrawal
+        Insert: {
+          id?: string
+          confirmed_spot_id: string
+          show_id: string
+          show_requirement_id?: string | null
+          artist_id: string
+          token?: string
+          reason?: string | null
+          decision?: SpotWithdrawalDecision | null
+          decided_at?: string | null
+          created_at?: string
+        }
+        Update: Partial<SpotWithdrawal>
         Relationships: []
       }
       clubs: {

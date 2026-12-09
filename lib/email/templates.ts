@@ -737,3 +737,70 @@ export function waitlistSpotOpenTemplate(opts: {
     }),
   }
 }
+
+/**
+ * Til klubben: en komiker har meldt seg av en bekreftet plass.
+ *
+ * Plassen står på pause til klubben svarer. Ja-lenken lar motoren booke en ny
+ * komiker, nei-lenken lar plassen stå. Begge går til en side med en knapp —
+ * ikke rett til handlingen — fordi e-postfiltre åpner lenker for å sjekke dem.
+ *
+ * `can_rebook` er usann når plassen er åpen for søknader: den fyller ikke
+ * motoren, der er det ventelisten klubben skal ta av.
+ */
+export function spotWithdrawalTemplate(opts: {
+  full_name?: string | null
+  artist_name: string
+  show_title: string
+  show_date: string
+  show_time?: string | null
+  role_name?: string | null
+  reason?: string | null
+  can_rebook: boolean
+  yes_url: string
+  no_url: string
+  show_url: string
+}): EmailTemplate {
+  const date = showDateLabel(opts.show_date)
+  const when = opts.show_time ? `${date} at ${opts.show_time.slice(0, 5)}` : date
+  const greeting = opts.full_name?.trim() ? `Hi ${opts.full_name.trim()}` : 'Hi'
+  const reason = opts.reason?.trim() || null
+  const spot = opts.role_name?.trim() || 'their spot'
+
+  const question = opts.can_rebook
+    ? 'Should Tickethalo book a new comedian for the spot? Until you answer, the spot stays empty and nobody is offered it.'
+    : 'The spot is open for applications, so it is filled from the waitlist, not automatically. Pick someone on the show page.'
+
+  return {
+    subject: `${opts.artist_name} has withdrawn from ${opts.show_title}`,
+    text: [
+      greeting,
+      '',
+      `${opts.artist_name} has withdrawn from ${spot} on ${opts.show_title}, ${when}.`,
+      ...(reason ? ['', `Their message: ${reason}`] : []),
+      '',
+      question,
+      '',
+      ...(opts.can_rebook
+        ? [`Yes, book a new comedian: ${opts.yes_url}`, `No, I will handle it: ${opts.no_url}`]
+        : [`Open the show: ${opts.show_url}`]),
+    ].join('\n'),
+    html: shell({
+      eyebrow: 'Comedian withdrew',
+      heading: `${opts.artist_name} has withdrawn`,
+      body:
+        paragraph(`${escapeHtml(greeting)}, <strong>${escapeHtml(opts.artist_name)}</strong> has withdrawn from <strong>${escapeHtml(opts.show_title)}</strong>.`) +
+        details([
+          ['Show', opts.show_title],
+          ['When', when],
+          ['Spot', opts.role_name],
+          ['Comedian', opts.artist_name],
+        ]) +
+        (reason ? note('Their message:', reason) : '') +
+        paragraph(escapeHtml(question), !opts.can_rebook) +
+        (opts.can_rebook
+          ? button(opts.yes_url, 'Yes, book a new comedian') + button(opts.no_url, 'No, I will handle it', 'ghost')
+          : button(opts.show_url, 'Open the show')),
+    }),
+  }
+}

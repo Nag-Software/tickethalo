@@ -63,6 +63,37 @@ export function osloEndOfDay(date: string): number {
   return naive - osloOffsetMs(new Date(naive))
 }
 
+/**
+ * Et klokkeslett i Oslo som tidspunkt — `osloTime('2026-03-13', '20:00')`.
+ *
+ * Uten klokkeslett gjelder midnatt, starten av dagen: da er det dagen som er
+ * kjent, og en regel som teller timer fram til showet skal heller slå til for
+ * tidlig enn for sent.
+ */
+export function osloTime(date: string, time?: string | null): number {
+  const clock = /^(\d{2}):(\d{2})/.exec(time ?? '')
+  const naive = Date.parse(`${date.slice(0, 10)}T${clock ? `${clock[1]}:${clock[2]}` : '00:00'}:00Z`)
+  if (Number.isNaN(naive)) return naive
+  return naive - osloOffsetMs(new Date(naive))
+}
+
+/** Hvor tidlig en komiker må melde seg av en bekreftet plass. */
+export const SPOT_WITHDRAWAL_NOTICE_HOURS = 48
+
+/**
+ * Om komikeren selv kan melde seg av: fram til 48 timer før showet starter.
+ * Etter det må hen snakke med klubben.
+ */
+export function canWithdrawFromSpot(
+  show: { date: string | null; start_time?: string | null },
+  now: Date = new Date(),
+): boolean {
+  if (!show.date) return true
+  const startsAt = osloTime(show.date, show.start_time)
+  if (Number.isNaN(startsAt)) return false
+  return startsAt - now.getTime() >= SPOT_WITHDRAWAL_NOTICE_HOURS * 60 * 60 * 1000
+}
+
 /** `YYYY-MM-DD`, n dager før den gitte datoen. */
 export function dateMinusDays(date: string, days: number): string {
   const base = Date.parse(`${date}T00:00:00Z`)

@@ -296,3 +296,25 @@ function countryValue(value: FormDataEntryValue | null) {
   const text = textValue(value)?.toUpperCase()
   return text && lookupCountry(text) ? text : null
 }
+
+/**
+ * Komikeren melder seg av en bekreftet plass — fram til 48 timer før showet.
+ * Klubben får en e-post og velger om plassen skal bookes på nytt. Se
+ * lib/spot-withdrawal.ts.
+ *
+ * Returnerer feilen som verdi: Next skjuler meldingen i kastede feil i
+ * produksjon, og komikeren må få vite hvorfor det ikke gikk.
+ */
+export async function withdrawFromSpotAction(formData: FormData) {
+  const { artist } = await getCurrentArtist()
+  const spotId = textValue(formData.get('spot_id'))
+  if (!spotId) return { error: 'The booking is missing.' }
+
+  const { withdrawArtistFromSpot } = await import('@/lib/spot-withdrawal')
+  const result = await withdrawArtistFromSpot(artist.id, spotId, textValue(formData.get('reason')) || null)
+  if ('error' in result) return result
+
+  revalidatePath('/artist-app/bookings')
+  revalidatePath(`/admin-app/shows/${result.showId}`)
+  return { ok: true }
+}
