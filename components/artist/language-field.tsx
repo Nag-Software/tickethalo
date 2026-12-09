@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, ChevronDown, Languages as LanguagesIcon } from 'lucide-react'
 import {
   Dialog,
@@ -10,13 +10,16 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { cn } from '@/lib/utils'
-import { LANGUAGES, formatLanguageSummary, type LanguageCode } from '@/lib/languages'
+import { LANGUAGES, formatLanguageSummary, languageMatches, type LanguageCode } from '@/lib/languages'
 
 /**
  * Flervalg av språk, som nedtrekk.
  *
  * Ikke `<select multiple>`: den krever ctrl-klikk for å velge mer enn ett,
  * noe nesten ingen vet, og er tilnærmet ubrukelig på mobil.
+ *
+ * Listen er rundt 60 språk, så den har et søkefelt øverst. Valgte språk
+ * står først, så det man har huket av ikke forsvinner langt ned i listen.
  *
  * Ikke tretten chips på rad heller — det ble en vegg av knapper for et felt
  * de fleste svarer «norsk» på. Valgene ligger bak samme slags knapp som
@@ -36,8 +39,26 @@ export function LanguageField({
   id?: string
 }) {
   const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
   const [showScrollIndicator, setShowScrollIndicator] = useState(false)
   const listRef = useRef<HTMLDivElement>(null)
+
+  // Rekkefølgen fryses når popupen åpnes: flyttet et språk seg til toppen i
+  // det man huket det av, ville raden hoppe bort under fingeren.
+  const [pinned, setPinned] = useState<LanguageCode[]>([])
+  const onOpenChange = (next: boolean) => {
+    setOpen(next)
+    setQuery('')
+    if (next) setPinned(value)
+  }
+
+  const rows = useMemo(() => {
+    const ordered = [
+      ...LANGUAGES.filter((language) => pinned.includes(language.code)),
+      ...LANGUAGES.filter((language) => !pinned.includes(language.code)),
+    ]
+    return ordered.filter((language) => languageMatches(language, query))
+  }, [pinned, query])
 
   const toggle = (code: LanguageCode) => {
     onChange(value.includes(code) ? value.filter((item) => item !== code) : [...value, code])
@@ -48,7 +69,7 @@ export function LanguageField({
     setShowScrollIndicator(
       Boolean(list && list.scrollTop + list.clientHeight < list.scrollHeight)
     )
-  }, [open, value])
+  }, [open, value, rows])
 
   const onListScroll = (event: React.UIEvent<HTMLDivElement>) => {
     const list = event.currentTarget
@@ -64,7 +85,7 @@ export function LanguageField({
         <input key={code} type="hidden" name="language" value={code} />
       ))}
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogTrigger asChild>
           <button
             id={id}
@@ -100,15 +121,33 @@ export function LanguageField({
           <DialogDescription className="sr-only">
             Select all languages you can perform in.
           </DialogDescription>
+          <label htmlFor={`${id}-search`} className="sr-only">
+            Search for a language
+          </label>
+          <input
+            id={`${id}-search`}
+            type="search"
+            autoComplete="off"
+            placeholder="Search languages..."
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            className="h-10 w-full shrink-0 rounded-xl bg-transparent px-3 text-[16px] outline-none ring-2 ring-inset ring-[var(--ev-line)] transition-[box-shadow] placeholder:text-[var(--ev-faint)] focus:ring-[var(--ev-accent-fill)] sm:text-[14px]"
+          />
           <div className="relative">
             <div
               ref={listRef}
               role="group"
               aria-label="Languages"
               onScroll={onListScroll}
-              className="max-h-56 overflow-y-auto rounded-xl pr-1 [scrollbar-color:var(--ev-line-strong)_var(--ev-card)] [scrollbar-width:thin]"
+              // Høyere enn før (14rem): med rundt 60 språk viste den bare
+              // en håndfull om gangen. Krymper på lave skjermer, så
+              // popupen alltid får plass.
+              className="max-h-[min(26rem,calc(100dvh-12rem))] overflow-y-auto rounded-xl pr-1 [scrollbar-color:var(--ev-line-strong)_var(--ev-card)] [scrollbar-width:thin]"
             >
-              {LANGUAGES.map((language) => {
+              {rows.length === 0 && (
+                <p className="px-2.5 py-2 text-[13px] text-[var(--ev-muted)]">No language matches “{query.trim()}”.</p>
+              )}
+              {rows.map((language) => {
                 const checked = value.includes(language.code)
                 return (
                   <button
