@@ -22,6 +22,7 @@ import { READINESS_BLOCKER_LABELS, artistReadinessBlockers } from '@/lib/artist-
 import { disconnectArtistAction } from '../../discover/actions'
 import { ConnectArtistButton } from '@/components/admin/connect-artist-button'
 import { saveClubArtistReviewAction } from './actions'
+import { profileBackLink } from '@/lib/artist-profile-back'
 
 /**
  * Komikerprofilen i klubbadmin.
@@ -41,8 +42,16 @@ const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{
 const SELECT_CLASS =
   'h-9 w-full rounded-4xl border border-input bg-input/30 px-3.5 text-sm outline-none transition-colors focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50'
 
-export default async function ArtistDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ArtistDetailPage({
+  params,
+  searchParams,
+}: {
+  params: Promise<{ id: string }>
+  searchParams?: Promise<{ back?: string | string[] }>
+}) {
   const { id } = await params
+  const { back: backParam } = (await searchParams) ?? {}
+  const back = profileBackLink(Array.isArray(backParam) ? backParam[0] : backParam)
   // Oppslagene under går samtidig, så en ugyldig ID må stoppes før dem: ellers
   // feiler vurderingsoppslaget på uuid-typen og gir en feilside i stedet for 404.
   if (!UUID_PATTERN.test(id)) notFound()
@@ -80,9 +89,9 @@ export default async function ArtistDetailPage({ params }: { params: Promise<{ i
 
       <div className="flex max-w-6xl mx-auto flex-col gap-6 p-6">
         <Button variant="ghost" size="sm" asChild className="-ml-2 w-fit text-muted-foreground">
-          <Link href="/admin-app/artists">
+          <Link href={back.href}>
             <ChevronLeft data-icon="inline-start" />
-            Comedians
+            {back.label}
           </Link>
         </Button>
 

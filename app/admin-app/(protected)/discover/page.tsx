@@ -182,7 +182,12 @@ export default async function DiscoverPage({
         ) : (
           <div className="grid gap-4 grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
             {artists.map((artist) => (
-              <ArtistCard key={artist.id} artist={artist} roleOptions={roleOptions} />
+              <ArtistCard
+                key={artist.id}
+                artist={artist}
+                roleOptions={roleOptions}
+                backHref={buildHref({ city, sort, query: searchQuery, page })}
+              />
             ))}
           </div>
         )}
@@ -217,7 +222,16 @@ function buildHref({
   return search ? `/admin-app/discover?${search}` : '/admin-app/discover'
 }
 
-function ArtistCard({ artist, roleOptions }: { artist: DirectoryArtist; roleOptions: Array<{ value: string; label: string }> }) {
+function ArtistCard({
+  artist,
+  roleOptions,
+  backHref,
+}: {
+  artist: DirectoryArtist
+  roleOptions: Array<{ value: string; label: string }>
+  /** Denne siden med søk, filtre og side, så profilen kan føre tilbake hit. */
+  backHref: string
+}) {
   const name = artist.stage_name?.trim() || artist.full_name
   const place = [artist.city, artist.country].filter(Boolean).join(', ')
   const roles = formatArtistRoleList(artist.category)
@@ -255,7 +269,7 @@ function ArtistCard({ artist, roleOptions }: { artist: DirectoryArtist; roleOpti
           />
 
           <Button variant="outline" className="text-xs sm:text-md w-full" asChild>
-            <Link href={`/admin-app/artists/${artist.id}`}>View full profile</Link>
+            <Link href={`/admin-app/artists/${artist.id}?back=${encodeURIComponent(backHref)}`}>View full profile</Link>
           </Button>
         </div>
       </CardContent>
