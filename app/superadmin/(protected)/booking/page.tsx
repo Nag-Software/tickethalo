@@ -1,7 +1,7 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { AdminHeader } from '@/components/admin/admin-header'
 import { loadBookingSettings } from '@/lib/booking-settings-store'
-import { BookingSettingsForm } from './booking-settings-form'
+import { EngineLab } from './engine-lab'
 import { ClubDeadlineForm } from './club-deadline-form'
 
 export const metadata = { title: 'Booking engine — Superadmin' }
@@ -18,26 +18,30 @@ export const metadata = { title: 'Booking engine — Superadmin' }
 export default async function BookingSettingsPage() {
   const db = createAdminClient()
 
-  const [settings, { data: clubs }] = await Promise.all([
+  const today = new Date().toISOString().slice(0, 10)
+  const [settings, { data: clubs }, { data: shows }] = await Promise.all([
     loadBookingSettings(db),
     db.from('clubs').select('id, name, city, lineup_deadline_days').order('name'),
+    // Show å simulere på: de som kommer, nærmest først.
+    db.from('shows')
+      .select('id, title, date, club_id')
+      .gte('date', today)
+      .is('deleted_at', null)
+      .not('club_id', 'is', null)
+      .order('date')
+      .limit(300),
   ])
 
   return (
     <div>
-      <AdminHeader title="Booking engine" description="Parameters for the whole platform" />
+      <AdminHeader title="Booking engine" description="Rules, priority and simulation for the whole platform" />
 
-      <div className="mx-auto max-w-4xl px-6 py-8">
-        <section className="mb-8">
-          <h2 className="text-base font-semibold">How offers go out</h2>
-          <p className="mt-1 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-            The engine sends offers in waves: the best get the first chance, and the number steps up every morning
-            until the spot is filled or the cap is reached. As the lineup deadline approaches, all offers go out at
-            once. Changes here apply to every club on the next run — what has already been sent stays.
-          </p>
-        </section>
-
-        <BookingSettingsForm settings={settings} />
+      <div className="mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-8">
+        <EngineLab
+          saved={settings}
+          clubs={(clubs ?? []).map((club) => ({ id: club.id, name: club.name, city: club.city }))}
+          shows={(shows ?? []).map((show) => ({ id: show.id, title: show.title, date: show.date, club_id: show.club_id as string }))}
+        />
 
         <section className="mt-12">
           <h2 className="text-base font-semibold">Lineup deadline per club</h2>
@@ -46,7 +50,7 @@ export default async function BookingSettingsPage() {
             default, which is currently {settings.lineup_deadline_days} days.
           </p>
 
-          <div className="mt-4 overflow-hidden rounded-xl border bg-card">
+          <div className="mt-4 max-w-4xl overflow-hidden rounded-xl border bg-card">
             <table className="w-full text-sm">
               <thead>
                 <tr className="border-b bg-muted/30 text-xs text-muted-foreground">

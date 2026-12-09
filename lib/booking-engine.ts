@@ -3,7 +3,6 @@ import { sendBookingOfferEmail, sendSpotAvailableEmail } from '@/lib/email/maile
 import { requirementFeeLabel } from '@/lib/booking-spots'
 import { formatDuration } from '@/lib/spot-duration'
 import {
-  hasScheduleConflict,
   isEligibleForSpot,
   pendingOffersToWithdraw,
   planOfferWave,
@@ -18,7 +17,8 @@ import { lineupDeadlineDaysFor, type BookingSettings } from '@/lib/booking-setti
 import { loadBookingSettings } from '@/lib/booking-settings-store'
 import { DEFAULT_SKILL_LEVEL, effectiveSkillLevel, type SkillLevel } from '@/lib/artist-score'
 import type { ArtistGender, EnergyLevel, RequirementCompensationType } from '@/types/database'
-import { EMPTY_REVIEW, autoBookable, clubArtistReviews, withClubReview, type ClubArtistReview } from '@/lib/club-artist-profile'
+import { EMPTY_REVIEW, clubArtistReviews, type ClubArtistReview } from '@/lib/club-artist-profile'
+import { poolExclusion, toCandidate, type PoolComedian } from '@/lib/booking-pool'
 import { normalizeArtistRoleList } from '@/lib/artist-roles'
 import { appUrl } from '@/lib/app-url'
 import { showVenue } from '@/lib/show-venue'
@@ -157,7 +157,7 @@ export type Candidate = {
   applied: boolean
 }
 
-type EngineShow = {
+export type EngineShow = {
   id: string
   date: string
   start_time: string | null
@@ -209,44 +209,48 @@ export function mergeApplicantReviews(
 }
 
 /**
- * Alt motoren trenger å vite om klubbens komikere for akkurat denne kvelden.
+ * Alt som finnes om komikerne for akkurat denne kvelden: hele klubbens liste
+ * og søkerne på showet, også dem motoren ikke tar med. Se lib/booking-pool.ts.
  *
  * Fire oppslag for hele listen, ikke ett per komiker: klubbene har opptil et
  * par hundre på lista, og motoren kjører etter hvert svar.
+ *
+ * `lookaroundDays` er hvor langt rundt showdatoen klubbens bookinger hentes.
+ * Motoren trenger bare rotasjonsvinduet; simuleringen henter et helt år, så
+ * vinduet kan endres der uten en ny runde til databasen.
+ *
+ * Null betyr at noe ikke kunne leses. Da er svarene feil på den farlige
+ * måten: en tapt kollisjonsspørring betyr «ingen er opptatt», og en tapt
+ * utilgjengelighetsspørring betyr «alle kan».
  */
-async function loadCandidates(
+export async function loadComedianPool(
   admin: ReturnType<typeof createAdminClient>,
   show: EngineShow,
   settings: BookingSettings,
-): Promise<Candidate[]> {
-  const allReviews = await clubArtistReviews(admin, show.club_id)
+  { lookaroundDays }: { lookaroundDays?: number } = {},
+): Promise<PoolComedian[] | null> {
+  const reviews = await clubArtistReviews(admin, show.club_id)
 
   // Søkerne på showet (alltid først, migrasjon 102). De som ikke
   // står på klubbens liste ennå, er med likevel — de har søkt på nettopp dette
   // showet — og matches på sin egen profil til de får et tilbud.
   // Bare på et show som hører til en klubb: et tilbud til en søker er å ta
   // hen inn på klubbens liste, og uten klubb finnes ingen liste.
-  const applicantIds = show.club_id
+  const applicantIds = show.club_id && show.id
     ? await openApplicantIds(admin, show.id)
     : []
   const applied = new Set(applicantIds)
 
-  // Gjester er med bare på show de har søkt på (migrasjon 103). Resten av
-  // klubbens liste er faste komikere, som motoren foreslår som før.
-  const reviews = new Map(
-    [...allReviews].filter(([artistId, review]) => autoBookable(review, applied.has(artistId))),
-  )
+  const ids = [...new Set([...reviews.keys(), ...applicantIds])]
+  if (ids.length === 0) return []
 
-  const bookableIds = [...new Set([...reviews.keys(), ...applicantIds])]
-  if (bookableIds.length === 0) return []
-
-  const windowStart = addDays(show.date, -settings.rotation_window_days)
-  const windowEnd = addDays(show.date, settings.rotation_window_days)
+  const around = lookaroundDays ?? settings.rotation_window_days
+  const windowEnd = addDays(show.date, around)
   // Tie-breaket spør «når spilte hen her sist». Ett år tilbake holder: den
   // som ikke har spilt på et år, stiller likt med den som aldri har gjort
   // det. Uten en nedre grense hentet spørringen hele klubbens historikk,
   // og id-listen den bygde videre på vokste til den sprengte URL-en.
-  const historyStart = addDays(show.date, -Math.max(settings.rotation_window_days, 365))
+  const historyStart = addDays(show.date, -Math.max(around, 365))
 
   const [
     { data: artistRows, error: artistError },
@@ -255,20 +259,19 @@ async function loadCandidates(
     { data: clubShows, error: clubShowError },
   ] = await Promise.all([
     admin.from('artists')
-      .select('id, email, full_name, stage_name, profile_image_url, gender, category')
-      .eq('status', 'approved')
-      .in('id', bookableIds),
+      .select('id, email, full_name, stage_name, profile_image_url, gender, category, status')
+      .in('id', ids),
     admin.from('artist_unavailable_dates')
       .select('artist_id')
       .eq('unavailable_date', show.date)
-      .in('artist_id', bookableIds),
+      .in('artist_id', ids),
     // Kollisjon: alt som spilles den kvelden, uansett klubb.
     admin.from('shows')
       .select('id, date, start_time')
       .eq('date', show.date)
       .is('deleted_at', null),
-    // Rotasjon: klubbens egne show fram til vinduets slutt. Dekker både
-    // tellingen i vinduet og «når spilte hen her sist».
+    // Rotasjon: klubbens egne show rundt datoen. Dekker både tellingen i
+    // vinduet og «når spilte hen her sist».
     show.club_id
       ? admin.from('shows')
         .select('id, date')
@@ -279,22 +282,16 @@ async function loadCandidates(
       : Promise.resolve({ data: [] as Array<{ id: string; date: string }>, error: null }),
   ])
 
-  // Uten disse radene er svarene feil på den farlige måten: en tapt
-  // kollisjonsspørring betyr «ingen er opptatt», og en tapt
-  // utilgjengelighetsspørring betyr «alle kan». Da er det bedre å stå over
-  // runden enn å sende tilbud på feil grunnlag.
   const loadError = artistError ?? unavailableError ?? sameDayError ?? clubShowError
   if (loadError) {
     console.error(`[Booking] Could not load candidates for show ${show.id}: ${loadError.message}`)
-    return []
+    return null
   }
 
   // En søker klubben ikke har vurdert: rollene hen har på profilen sin, ellers
-  // som en ny komiker. Klubbens egen vurdering vinner alltid når den finnes,
-  // og en søker klubben har flagget, er ikke med (`withClubReview`).
+  // som en ny komiker. Klubbens egen vurdering vinner alltid når den finnes.
   const withApplicants = mergeApplicantReviews(reviews, artistRows ?? [], applied)
-
-  const artists = withClubReview(artistRows ?? [], withApplicants)
+  const artists = (artistRows ?? []).filter((artist) => withApplicants.has(artist.id))
   if (artists.length === 0) return []
 
   const artistIds = artists.map((artist) => artist.id)
@@ -312,58 +309,68 @@ async function loadCandidates(
 
   if (spotError) {
     console.error(`[Booking] Could not load bookings for show ${show.id}: ${spotError.message}`)
-    return []
+    return null
   }
 
-  const bookingsByArtist = new Map<string, ArtistBooking[]>()
-  const rotationCount = new Map<string, number>()
-  const lastClubBooking = new Map<string, string>()
-
+  const sameDayByArtist = new Map<string, ArtistBooking[]>()
+  const clubByArtist = new Map<string, Array<{ show_id: string; date: string }>>()
   for (const spot of spots ?? []) {
     const sameDay = sameDayById.get(spot.show_id)
     if (sameDay) {
-      const list = bookingsByArtist.get(spot.artist_id) ?? []
+      const list = sameDayByArtist.get(spot.artist_id) ?? []
       list.push({ show_id: sameDay.id, date: sameDay.date, start_time: sameDay.start_time })
-      bookingsByArtist.set(spot.artist_id, list)
+      sameDayByArtist.set(spot.artist_id, list)
     }
-
     const clubShow = clubShowById.get(spot.show_id)
-    if (clubShow && clubShow.id !== show.id) {
-      if (clubShow.date >= windowStart && clubShow.date <= windowEnd) {
-        rotationCount.set(spot.artist_id, (rotationCount.get(spot.artist_id) ?? 0) + 1)
-      }
-      if (clubShow.date <= show.date) {
-        const previous = lastClubBooking.get(spot.artist_id)
-        if (!previous || clubShow.date > previous) lastClubBooking.set(spot.artist_id, clubShow.date)
-      }
+    if (clubShow) {
+      const list = clubByArtist.get(spot.artist_id) ?? []
+      list.push({ show_id: clubShow.id, date: clubShow.date })
+      clubByArtist.set(spot.artist_id, list)
     }
   }
 
   const unavailableIds = new Set((unavailableRows ?? []).map((row) => row.artist_id))
 
-  return artists.map((artist) => ({
-    id: artist.id,
-    email: artist.email,
-    full_name: artist.full_name,
-    stage_name: artist.stage_name ?? null,
-    profile_image_url: artist.profile_image_url ?? null,
-    admin_energy_level: artist.admin_energy_level,
-    gender: (artist.gender ?? null) as ArtistGender | null,
-    category: artist.category,
-    score: artist.score,
-    skill_override: artist.skill_override ?? null,
-    applied: applied.has(artist.id),
-    clubBookingsInWindow: rotationCount.get(artist.id) ?? 0,
-    lastClubBookingDate: lastClubBooking.get(artist.id) ?? null,
-    unavailable: unavailableIds.has(artist.id),
-    conflicted: hasScheduleConflict({
-      showId: show.id,
-      date: show.date,
-      startTime: show.start_time,
-      bookings: bookingsByArtist.get(artist.id) ?? [],
-      conflictWindowHours: settings.conflict_window_hours,
-    }),
-  }))
+  return artists.map((artist): PoolComedian => {
+    const review = withApplicants.get(artist.id) ?? EMPTY_REVIEW
+    return {
+      id: artist.id,
+      email: artist.email,
+      full_name: artist.full_name,
+      stage_name: artist.stage_name ?? null,
+      profile_image_url: artist.profile_image_url ?? null,
+      gender: (artist.gender ?? null) as ArtistGender | null,
+      category: review.category,
+      admin_energy_level: review.admin_energy_level,
+      score: review.score,
+      skill_override: review.skill_override ?? null,
+      booking_type: review.booking_type,
+      approved: artist.status === 'approved',
+      flagged: review.is_flagged,
+      onRoster: reviews.has(artist.id),
+      applied: applied.has(artist.id),
+      unavailable: unavailableIds.has(artist.id),
+      sameDayBookings: sameDayByArtist.get(artist.id) ?? [],
+      clubBookings: clubByArtist.get(artist.id) ?? [],
+    }
+  })
+}
+
+/**
+ * Kandidatene motoren regner på: komikerne i `loadComedianPool` som ikke er
+ * utelukket (`poolExclusion` — ikke godkjent, flagget, gjest som ikke har
+ * søkt), med rotasjon og kollisjon regnet ut.
+ */
+async function loadCandidates(
+  admin: ReturnType<typeof createAdminClient>,
+  show: EngineShow,
+  settings: BookingSettings,
+): Promise<Candidate[]> {
+  const pool = await loadComedianPool(admin, show, settings)
+  if (!pool) return []
+  return pool
+    .filter((comedian) => poolExclusion(comedian) === null)
+    .map((comedian) => toCandidate(comedian, show, settings))
 }
 
 export type EngineRequirement = {
