@@ -1,5 +1,6 @@
 'use client'
 
+import { useState } from 'react'
 import Image from 'next/image'
 import { Check, Loader2, Trash2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -25,6 +26,13 @@ export type ArchivedPoster = {
   isOutdated: boolean
 }
 
+/**
+ * Så mange plakater vises før «Show all previous posters». Med alle synlige
+ * måtte man scrolle langt forbi dem på mobil for å komme til resten av fanen.
+ * Listen kommer nyeste først, så dette er de siste.
+ */
+const VISIBLE_POSTERS = 4
+
 const SOURCE_LABEL: Record<PosterSource, string> = { ai: 'Generated', upload: 'Uploaded' }
 
 function formatWhen(value: string) {
@@ -44,7 +52,11 @@ export function PosterArchive({
   deleteAction: (formData: FormData) => Promise<void>
 }) {
   const { run, isRunning, isPending } = useMarketingAction()
+  const [showAll, setShowAll] = useState(false)
   if (posters.length === 0) return null
+
+  const visible = showAll ? posters : posters.slice(0, VISIBLE_POSTERS)
+  const hiddenCount = posters.length - visible.length
 
   function form(designId: string) {
     const formData = new FormData()
@@ -62,8 +74,11 @@ export function PosterArchive({
         </p>
       </header>
 
-      <ul className="grid grid-cols-2 gap-3 p-5 sm:grid-cols-3 lg:grid-cols-4">
-        {posters.map((poster) => (
+      {/* xl: arkivet står i en kolonne på 400px ved siden av plakaten. Fire i
+          bredden der ga kort på ~80px, og søppelbøtta ble skjøvet ut av
+          kortet og klippet bort — derfor fantes den bare på mobil. */}
+      <ul className="grid grid-cols-2 gap-3 p-5 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-2">
+        {visible.map((poster) => (
           <li
             key={poster.id}
             className={`group relative overflow-hidden rounded-xl border ${
@@ -103,7 +118,7 @@ export function PosterArchive({
                   <Button
                     size="sm"
                     variant="outline"
-                    className="h-7 flex-1 text-xs"
+                    className="h-7 min-w-0 flex-1 text-xs"
                     disabled={isPending}
                     onClick={() => run(`use-${poster.id}`, () => restoreAction(form(poster.id)), { success: 'Poster put back on the show.' })}
                   >
@@ -113,6 +128,7 @@ export function PosterArchive({
                   <Button
                     size="icon-sm"
                     variant="ghost"
+                    className="shrink-0"
                     disabled={isPending}
                     aria-label="Delete this poster permanently"
                     title="Delete this poster permanently"
@@ -129,6 +145,14 @@ export function PosterArchive({
           </li>
         ))}
       </ul>
+
+      {hiddenCount > 0 && (
+        <div className="border-t px-5 py-3">
+          <Button size="sm" variant="outline" className="w-full" onClick={() => setShowAll(true)}>
+            Show all previous posters ({posters.length})
+          </Button>
+        </div>
+      )}
     </section>
   )
 }
