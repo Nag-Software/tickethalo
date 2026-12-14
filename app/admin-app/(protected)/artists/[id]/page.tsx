@@ -221,6 +221,7 @@ export default async function ArtistDetailPage({
                       current={review.admin_energy_level ?? ''}
                       chips={[
                         { value: 'high', label: 'High' },
+                        { value: 'medium', label: 'Medium' },
                         { value: 'low', label: 'Low' },
                       ]}
                     />

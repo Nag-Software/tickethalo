@@ -122,6 +122,7 @@ const EMPTY_STATE_ENERGY_PROMPT_DELAY_MS = 300000
 const ENERGY_LABELS: Record<RequirementEnergy, string> = {
   any: 'Any',
   high: 'High',
+  medium: 'Medium',
   low: 'Low',
   uncertain: 'Unknown',
 }

@@ -125,11 +125,13 @@ const WIZARD_INITIAL: WizardState = {
  * skal få plass på skjermen uten å scrolle.
  */
 
+// Fire valg (Tom, ClickUp «Line Up fane»). «Unknown» er tatt bort: en plass
+// ber ikke om ukjent energi. Står en gammel plass på det, vises det likevel.
 const ENERGY_OPTIONS: { value: RequirementEnergy; label: string; icon: string }[] = [
   { value: 'any', label: 'Any', icon: '∞' },
   { value: 'high', label: 'High', icon: '⚡' },
+  { value: 'medium', label: 'Medium', icon: '〰' },
   { value: 'low', label: 'Low', icon: '🌊' },
-  { value: 'uncertain', label: 'Unknown', icon: '?' },
 ]
 
 // `prefer_not_to_say` står ikke her — se `RequirementGender`. Et show kan
@@ -150,6 +152,7 @@ const SKILL_OPTIONS = SKILL_LEVELS.map((value) => ({
 const ENERGY_LABELS: Record<RequirementEnergy, string> = {
   any: 'All energy levels',
   high: 'High energy',
+  medium: 'Medium energy',
   low: 'Low energy',
   uncertain: 'Unknown energy',
 }

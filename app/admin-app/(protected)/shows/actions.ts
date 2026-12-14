@@ -64,6 +64,7 @@ import { ticketPriceError } from '@/lib/tickets'
 import { noteLineupChange } from '@/lib/lineup-messages'
 import { normalizeGigTypes } from '@/lib/gig-types'
 import { unstartedSpots } from '@/lib/booking-rules'
+import { requirementEnergyFrom } from '@/lib/energy'
 import type { BookingOfferStatus, MarketingDesignFileType, MarketingDesignKind, RequirementCompensationType, RequirementEnergy, RequirementGender, SkillLevel } from '@/types/database'
 
 export type ManualSpotActionState = {
@@ -277,7 +278,7 @@ async function getRequirementWriteInput(formData: FormData, showId: string) {
     role_name: canonicalRoleLabel(String(formData.get('role_name') ?? '').trim()) ?? '',
     quantity: Math.max(1, Number(formData.get('quantity') ?? 1)),
     lineup_position: Math.max(1, Number(formData.get('lineup_position') ?? (await nextLineupPosition(showId)))),
-    energy_level: ((formData.get('energy_level') as RequirementEnergy | null) ?? 'any'),
+    energy_level: requirementEnergyFrom(formData.get('energy_level')),
     required_gender: ((formData.get('required_gender') as RequirementGender | null) ?? 'any'),
     min_skill: optionalSkillLevel(formData.get('min_skill')),
     compensation_type: compensationType,
@@ -546,7 +547,7 @@ export async function cloneShowAction(formData: FormData) {
         role_name: roleName,
         quantity: Math.max(1, Number(formData.get(`req_${i}_quantity`) ?? 1)),
         lineup_position: Math.max(1, Number(formData.get(`req_${i}_lineup_position`) ?? (i + 1))),
-        energy_level: ((formData.get(`req_${i}_energy_level`) as RequirementEnergy | null) ?? 'any'),
+        energy_level: requirementEnergyFrom(formData.get(`req_${i}_energy_level`)),
         required_gender: ((formData.get(`req_${i}_required_gender`) as RequirementGender | null) ?? 'any'),
         min_skill: optionalSkillLevel(formData.get(`req_${i}_min_skill`)),
         duration_minutes: requirementDurationFromForm(formData.get(`req_${i}_duration_minutes`)),

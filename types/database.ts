@@ -15,7 +15,8 @@ export type EnergyLevel = 'high' | 'medium' | 'low' | 'uncertain'
 /** Standardtypenes nøkler. Se lib/artist-roles.ts og migrasjon 100. */
 export type ArtistType = 'konferansier' | 'opener' | 'stand-up' | 'showcase' | 'open mic' | 'headliner'
 export type ShowStatus = 'draft' | 'booking' | 'fullbooked' | 'published' | 'completed' | 'cancelled'
-export type RequirementEnergy = 'high' | 'low' | 'any' | 'uncertain'
+/** «uncertain» finnes bare på gamle rader — appen tilbyr det ikke. Migrasjon 109. */
+export type RequirementEnergy = 'any' | 'high' | 'medium' | 'low' | 'uncertain'
 
 /** Låst til de tre nivåene i lib/artist-score.ts. */
 export type SkillLevel = 1 | 2 | 3 | 4 | 5 | 6

@@ -1,6 +1,7 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
+import { comedianEnergyFrom } from '@/lib/energy'
 import { redirect } from 'next/navigation'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getClubAccess, getDefaultClubIdForAdmin } from '@/lib/club-auth'
@@ -11,7 +12,6 @@ import { customSpotTypeNames } from '@/lib/spot-types'
 import { toSkillLevel } from '@/lib/artist-score'
 import { runAutomaticBookingForClub } from '@/lib/actions/booking'
 import { runAfterResponse } from '@/lib/background'
-import type { EnergyLevel } from '@/types/database'
 
 /**
  * Alt som eksporteres fra en `'use server'`-modul er et kallbart endepunkt, og
@@ -50,7 +50,7 @@ export async function saveClubArtistReviewAction(formData: FormData) {
   const patch: Partial<ClubArtistReview> = {}
 
   if (formData.has('admin_energy_level')) {
-    patch.admin_energy_level = ((formData.get('admin_energy_level') as string) || null) as EnergyLevel | null
+    patch.admin_energy_level = comedianEnergyFrom(formData.get('admin_energy_level'))
   }
 
   // Flagget skiller «ingen roller valgt» fra «rollene ble ikke sendt» — uten

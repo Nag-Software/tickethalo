@@ -143,6 +143,9 @@ Sender bookeren et tilbud selv, holder det plassen: systemet sender ikke tilbud 
   (`show_artist_booking_exclusions`). «Remove from this spot» tar bare av
   den ene plassen.
 - **Reserver.** Høyst fem per plass, og samme navn står bare på én plass.
+- **Energy.** En plass ber om Any, High, Medium eller Low, og motoren
+  booker bare komikere klubben har satt til samme nivå. Any slipper alle inn
+  (migrasjon 109).
 
 ## 8. Når systemet står fast
 

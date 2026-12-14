@@ -67,6 +67,7 @@ const GROUPS: Array<{ title: string; icon: React.ElementType; keys: BookingSetti
 const ENERGY_OPTIONS = [
   { value: 'any', label: 'Any energy' },
   { value: 'high', label: 'High energy' },
+  { value: 'medium', label: 'Medium energy' },
   { value: 'low', label: 'Low energy' },
 ]
 
