@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import type { LineupQueue, QueueComedian } from '@/lib/booking-engine'
 
@@ -18,6 +18,8 @@ vi.mock('@/app/admin-app/(protected)/shows/actions', () => ({
   getLineupQueueAction: vi.fn(async () => queue.value),
   saveLineupQueueAction: vi.fn(),
   startBookingAction: vi.fn(),
+  setRequirementLockedAction: vi.fn(),
+  sendOfferToArtistAction: vi.fn(),
 }))
 vi.mock('@/lib/actions/submissions', () => ({
   setSubmissionsAudienceAction: vi.fn(),
@@ -54,6 +56,7 @@ function spot(overrides: Partial<Extract<LineupQueue, { ok: true }>['spots'][num
     queue: [],
     asked: [],
     addable: [],
+    locked: false,
     ...overrides,
   }
 }
@@ -62,6 +65,7 @@ queue.value = {
   ok: true,
   show: { date: '2026-12-02', venue: 'Club', lineupDeadline: '2026-11-25', started: false },
   rush: false,
+  excluded: [],
   spots: [
     spot({ requirementId: 'host', position: 1, roleName: 'Host', queue: hostQueue }),
     // Færre kandidater: Middle velger først og tar Ida.
@@ -85,14 +89,18 @@ describe('review your line-up', () => {
     expect(screen.queryByRole('list', { name: 'Asked for another spot' })).toBeNull()
     expect(screen.queryByText('One spot per comedian.')).toBeNull()
 
-    // Én får tilbud nå, de to neste står under, resten er skjult.
+    // Én får tilbud nå, og høyst fem reserver står under i én liste
+    // (Tom, ClickUp «Line Up fane»). Ingen «Show the rest».
     expect(within(list).getByText('These comedians get an offer. The first to accept is booked.')).toBeTruthy()
-    expect(within(list).getByText('If none of the above accept by tomorrow, the next on the list get an offer.')).toBeTruthy()
+    expect(within(list).getByText('If none of the above accept by tomorrow, these are asked next.')).toBeTruthy()
     expect(names.find((text) => /Bo|Cy|Dan/.test(text))).toContain('Bo')
-    expect(within(list).getByText('Dan')).toBeTruthy()
-    expect(within(list).queryByText('Eva')).toBeNull()
-    fireEvent.click(within(list).getByRole('button', { name: 'Show the rest of the queue (3)' }))
     expect(within(list).getByText('Gus')).toBeTruthy()
+    expect(within(list).queryByRole('button', { name: /Show the rest/ })).toBeNull()
+    expect(within(list).queryByText(/Only \d+ more/)).toBeNull()
+
+    // To knapper, tydelig skilt: ut av plassen, og ut av hele showet.
+    expect(within(list).getByRole('button', { name: 'Remove Cy from this spot' })).toBeTruthy()
+    expect(within(list).getByRole('button', { name: 'Remove Cy from the show' })).toBeTruthy()
 
     // Den øverste i køen er den sidepanelet sier blir spurt først.
     const side = within(screen.getByRole('navigation', { name: 'Lineup spots' })).getAllByRole('button')
@@ -103,6 +111,9 @@ describe('review your line-up', () => {
     // Hvordan køen virker, står bak Help.
     fireEvent.click(screen.getByRole('button', { name: 'Help' }))
     expect(await screen.findByText('Who gets asked first')).toBeTruthy()
+    // Forskjellen på de to fjern-knappene står i Help.
+    expect(screen.getByText('Remove from this spot')).toBeTruthy()
+    expect(screen.getByText('Remove from the show')).toBeTruthy()
   })
 
   it('leaves out the next-in-line text when no one is left after those asked now', async () => {
@@ -127,8 +138,9 @@ describe('review your line-up', () => {
       fireEvent.click(await screen.findByRole('button', { name: /Paused/ }))
       const paused = await screen.findByRole('list', { name: 'Queue for Paused' })
       expect(within(paused).queryByText(/get an offer/)).toBeNull()
-      // Bo får tilbudet på Capped, så Cy står øverst her.
-      expect(within(paused).getByText('Cy')).toBeTruthy()
+      // Bo får tilbudet på Capped, så han står ikke her.
+      expect(within(paused).queryByText('Bo')).toBeNull()
+      expect(within(paused).getAllByRole('button', { name: /from the show$/ }).length).toBeGreaterThan(0)
 
       fireEvent.click(screen.getByRole('button', { name: /Capped/ }))
       const capped = await screen.findByRole('list', { name: 'Queue for Capped' })
@@ -137,5 +149,21 @@ describe('review your line-up', () => {
     } finally {
       queue.value = original
     }
+  })
+})
+
+describe('remove from show', () => {
+  it('takes the comedian off every spot and offers an undo', async () => {
+    render(<LineupQueueDialog showId="show-1" open onOpenChange={() => {}} mode="start" />)
+    const list = await screen.findByRole('list', { name: 'Queue for Host' })
+    const button = within(list).getByRole('button', { name: 'Remove Cy from the show' })
+    // Knappene er låst til køen er ferdig lastet.
+    await waitFor(() => expect(button).toHaveProperty('disabled', false))
+    fireEvent.click(button)
+    expect(await screen.findByText(/Removed from this show: Cy/)).toBeTruthy()
+    await waitFor(() => {
+      const names = within(screen.getByRole('list', { name: 'Queue for Host' })).getAllByRole('listitem').map((item) => item.textContent ?? '')
+      expect(names.some((text) => text.includes('Cy'))).toBe(false)
+    })
   })
 })

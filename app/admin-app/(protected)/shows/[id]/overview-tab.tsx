@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import { InteractiveBookingCard } from '@/components/admin/interactive-booking-card'
+import { ShowBookingCard } from '@/components/admin/show-booking-card'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
 import { PublishShowDialog } from '@/components/admin/publish-show-dialog'
@@ -9,7 +9,6 @@ import { MoveToPlanningButton } from './move-to-planning-button'
 import type { AdminTicketType } from '@/lib/admin-ticket-types'
 import { publishReadiness } from '@/lib/publish-readiness'
 import { appPath } from '@/lib/app-url'
-import type { LineupArtist } from '@/components/admin/interactive-lineup'
 import type { BookingSpot } from '@/lib/booking-spots'
 import type { VenueLocation } from '@/lib/show-venue'
 import { ticketSalesNote, toTicketSalesStateDto } from '@/lib/show-sales-shared'
@@ -41,18 +40,20 @@ type OverviewShow = {
 /**
  * The show's overview: the same booking card the shows list draws, next to one
  * plain section that both shows and edits every detail the show is built from.
+ *
+ * The lineup here is read-only. Working on it in two places confused the
+ * bookers (Tom, ClickUp «Overview fane»): choosing comedians, locking spots
+ * and the offer queue all live on the Lineup tab.
  */
 export function OverviewTab({
   show,
   spots,
-  bookingCandidates,
   ticketsSold,
   hasRequirements,
   allSlotsFilled,
   locations,
   ticketTypes,
   updateShowDetailsAction,
-  spotTypeNames,
 }: {
   show: OverviewShow
   /** Showets aktive billettyper, med antall solgt. */
@@ -60,14 +61,10 @@ export function OverviewTab({
   /** Klubbens lagrede lokasjoner, til Venue-feltet. */
   locations: VenueLocation[]
   spots: BookingSpot[]
-  /** Artists the booking card can offer or add to an open spot. */
-  bookingCandidates: LineupArtist[]
   ticketsSold: number
   hasRequirements: boolean
   allSlotsFilled: boolean
   updateShowDetailsAction: React.ComponentProps<typeof ShowDetailsForm>['action']
-  /** Klubbens aktive spot-typer. Se lib/spot-types.ts. */
-  spotTypeNames?: string[]
 }) {
   // Solgt-tallet alene sier ikke om salget står stille fordi det ikke har
   // åpnet ennå, eller fordi bookeren har stengt det.
@@ -75,22 +72,28 @@ export function OverviewTab({
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-2">
-      <InteractiveBookingCard
-        currency={show.currency}
-        artists={bookingCandidates}
-        spotTypeNames={spotTypeNames}
-        show={{
-          id: show.id,
-          title: show.title,
-          date: show.date,
-          status: show.status,
-          posterUrl: show.poster_url,
-          capacity: show.capacity,
-          soldTickets: ticketsSold,
-          ticketSalesNote: salesNote,
-          spots,
-        }}
-      />
+      <div className="space-y-2">
+        <ShowBookingCard
+          linked={false}
+          compact
+          show={{
+            id: show.id,
+            title: show.title,
+            date: show.date,
+            status: show.status,
+            posterUrl: show.poster_url,
+            capacity: show.capacity,
+            soldTickets: ticketsSold,
+            ticketSalesNote: salesNote,
+            spots,
+          }}
+        />
+        {hasRequirements && !['completed', 'cancelled'].includes(show.status) && (
+          <Button variant="outline" size="sm" asChild className="w-full">
+            <Link href={`/admin-app/shows/${show.id}?tab=lineup`}>Work on the lineup →</Link>
+          </Button>
+        )}
+      </div>
 
       <section className="space-y-6">
         <ShowDetailsForm

@@ -15,7 +15,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { shouldBypassImageOptimization } from '@/lib/utils'
 import { RoleIcon } from '@/components/admin/show-booking-card'
-import { SpotIconButton, SpotNumber, spotCardClass } from './lineup-ui'
+import { LockSpotButton, SpotIconButton, SpotNumber, spotCardClass } from './lineup-ui'
 import { LineupQueueDialog, StartBookingCard } from './lineup-queue-dialog'
 import { unstartedSpots } from '@/lib/booking-rules'
 import { startBookingBlockers } from '@/lib/start-booking-blockers'
@@ -73,6 +73,8 @@ type Requirement = {
   rebook_paused_at: string | null
   /** Dag 1 i automatikken. Null = ikke startet, se `unstartedSpots`. */
   auto_started_at: string | null
+  /** Bookeren har låst plassen: auto-bookeren fyller den ikke. Migrasjon 108. */
+  locked: boolean
   compensation_type: RequirementCompensationType | null
   compensation_amount: number | null
   compensation_percent: number | null
@@ -774,13 +776,23 @@ export function LineupTab({
                 </span>
               )}
 
+              {/* Full, ikke «Locked»: det ordet er bookerens egen lås nå. */}
               {isLocked && (
                 <span className={`${STATUS_PILL_CLASS} bg-emerald-100 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-400`}>
-                  Locked
+                  Full
                 </span>
               )}
 
               <div className="ml-auto flex shrink-0 items-center gap-2">
+                {!isPastShow && (!isLocked || req.locked) && (
+                  <LockSpotButton
+                    showId={showId}
+                    requirementId={req.id}
+                    roleName={req.role_name}
+                    locked={req.locked}
+                    disabled={isPending}
+                  />
+                )}
                 {/* Bookerens håndgrep på plassen. De bor i menyen, så hodet
                     holder seg til de to knappene lineupen tegnes med. */}
                 <DropdownMenu>

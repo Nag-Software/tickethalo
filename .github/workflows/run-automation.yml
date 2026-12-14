@@ -16,6 +16,10 @@ on:
     - cron: "0 6 * * *"
     # 07:00 UTC den 1.: avregningsnota for måneden som gikk.
     - cron: "0 7 1 * *"
+    # Hvert femte minutt: tilbudene på show der ventetiden på ti minutter
+    # etter Start booking er ute (migrasjon 108). GitHub kan forsinke
+    # planlagte kjøringer noen minutter; det gjør ingenting her.
+    - cron: "*/5 * * * *"
   workflow_dispatch:
     inputs:
       job:
@@ -25,6 +29,7 @@ on:
         default: booking
         options:
           - booking
+          - booking-release
           - lineup-reminders
           - stripe-fees
           - generate-settlements
@@ -64,6 +69,20 @@ jobs:
           curl --fail --show-error --silent \
             --header "Authorization: Bearer ${CRON_SECRET}" \
             "${APP_URL}/api/cron/booking"
+
+  booking-release:
+    if: github.event.schedule == '*/5 * * * *' || inputs.job == 'booking-release'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send offers on shows whose hold is over
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          APP_URL="${APP_URL%/}"
+          curl --fail --show-error --silent \
+            --header "Authorization: Bearer ${CRON_SECRET}" \
+            "${APP_URL}/api/cron/booking-release"
 
   lineup-reminders:
     # Samme morgen som bookingen, men egen jobb: feiler den ene, går den andre.

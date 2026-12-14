@@ -1,4 +1,5 @@
 import Image from 'next/image'
+import { formatDuration } from '@/lib/spot-duration'
 import Link from 'next/link'
 import {
   AudioLines,
@@ -86,7 +87,7 @@ export function ShowBookingCard({
   deletable?: boolean
   /** false on the show's own page, where every link would point at the current page. */
   linked?: boolean
-  /** Replaces the read-only spot list — see `InteractiveBookingCard`. */
+  /** Replaces the read-only spot list. */
   lineup?: React.ReactNode
   /**
    * Drops the date/title header and the poster, leaving booking status and
@@ -307,6 +308,10 @@ function BookingSpotRow({ spot }: { spot: BookingSpot }) {
         <span className={cn('min-w-0 flex-1 truncate', spot.artistName ? 'font-semibold' : 'text-muted-foreground')}>
           {spot.artistName ?? 'Not booked'}
         </span>
+        {/* Tid på scenen (Tom, ClickUp «Overview fane»). */}
+        {formatDuration(spot.durationMinutes) && (
+          <span className="shrink-0 tabular-nums text-muted-foreground">{formatDuration(spot.durationMinutes)}</span>
+        )}
         <span className="hidden w-[5.5rem] shrink-0 truncate text-muted-foreground @[30rem]:block">{spot.feeLabel}</span>
       </div>
 

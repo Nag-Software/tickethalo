@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { Megaphone } from 'lucide-react'
+import { Lock, LockOpen, Megaphone, Send } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -11,6 +11,9 @@ import {
   setSubmissionsDeadlineAction,
   setShowApplicationsOpenAction,
 } from '@/lib/actions/submissions'
+import { sendOfferToArtistAction, setRequirementLockedAction } from '../actions'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { ArtistPicker, type LineupArtist } from '@/components/admin/artist-picker'
 import type { SubmissionsAudience } from '@/types/database'
 
 /**
@@ -62,6 +65,126 @@ export function SpotIconButton({
         className
       )}
     />
+  )
+}
+
+/**
+ * «Lock spot» i korthodet (Tom, ClickUp «Line Up fane»). En låst plass fyller
+ * auto-bookeren aldri — bookeren velger komikeren selv. Samme knapp før og
+ * under booking, og samme lås som i «Review your line-up».
+ */
+export function LockSpotButton({
+  showId,
+  requirementId,
+  roleName,
+  locked,
+  disabled,
+}: {
+  showId: string
+  requirementId: string
+  roleName: string
+  locked: boolean
+  disabled?: boolean
+}) {
+  const router = useRouter()
+  const [isPending, startTransition] = React.useTransition()
+
+  function toggle() {
+    const fd = new FormData()
+    fd.set('show_id', showId)
+    fd.set('req_id', requirementId)
+    fd.set('locked', String(!locked))
+    startTransition(async () => {
+      try {
+        await setRequirementLockedAction(fd)
+        toast.success(locked
+          ? `${roleName} unlocked. The auto-booker can fill it again.`
+          : `${roleName} locked. The auto-booker leaves it to you.`)
+        router.refresh()
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Could not change the lock')
+      }
+    })
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={toggle}
+      disabled={disabled || isPending}
+      aria-pressed={locked}
+      aria-label={locked ? `Unlock the ${roleName} spot` : `Lock the ${roleName} spot`}
+      title={locked ? 'Locked: the auto-booker does not fill this spot. Click to unlock.' : 'Lock spot: the auto-booker will not fill it'}
+      className={cn(
+        'inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors disabled:opacity-50',
+        locked
+          ? 'border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-300'
+          : 'bg-background text-muted-foreground hover:bg-muted hover:text-foreground',
+      )}
+    >
+      {locked ? <Lock className="size-4" /> : <LockOpen className="size-4" />}
+      <span className="hidden sm:inline">{locked ? 'Locked' : 'Lock spot'}</span>
+    </button>
+  )
+}
+
+/**
+ * «Choose comedian manually» på Line up (Tom, ClickUp «Overview fane» og
+ * «Line Up fane»). Før lå valget bare på Overview, og bookerne visste ikke
+ * hvilken side de skulle jobbe på. Sender tilbudet med en gang, som før.
+ */
+export function ChooseComedianButton({
+  showId,
+  requirementId,
+  roleName,
+  artists,
+  disabled,
+}: {
+  showId: string
+  requirementId: string
+  roleName: string
+  artists: LineupArtist[]
+  disabled?: boolean
+}) {
+  const router = useRouter()
+  const [open, setOpen] = React.useState(false)
+  const [isPending, startTransition] = React.useTransition()
+
+  function pick(artist: LineupArtist) {
+    setOpen(false)
+    const fd = new FormData()
+    fd.set('show_id', showId)
+    fd.set('artist_id', artist.id)
+    fd.set('show_requirement_id', requirementId)
+    startTransition(async () => {
+      try {
+        await sendOfferToArtistAction(fd)
+        toast.success(`Request sent to ${artist.stage_name ?? artist.full_name}.`)
+        router.refresh()
+      } catch (error) {
+        toast.error(error instanceof Error ? error.message : 'Could not send the request')
+      }
+    })
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          disabled={disabled || isPending}
+          aria-label={`Choose a comedian for the ${roleName} spot`}
+          title="Choose comedian: send a request now"
+          className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border bg-background px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+        >
+          <Send className="size-4" />
+          <span className="hidden sm:inline">{isPending ? 'Sending…' : 'Choose comedian'}</span>
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="end" className="w-72 gap-0 p-1.5">
+        <ArtistPicker title="Send request to" roleName={roleName} artists={artists} onPick={pick} />
+      </PopoverContent>
+    </Popover>
   )
 }
 

@@ -129,6 +129,12 @@ export type RankedCandidate = {
   /** Siste kveld i klubben, `YYYY-MM-DD`. Null = har aldri spilt der. */
   lastClubBookingDate: string | null
   /**
+   * Ubesvarte tilbud komikeren har på klubbens andre show akkurat nå.
+   * Teller som en booking i rotasjonen: den som alt er spurt om tre show,
+   * skal ikke stå først i køen på det fjerde.
+   */
+  openClubOffers?: number
+  /**
    * Har søkt på showet, og showet foreslår fra søknadene
    * (alltid, migrasjon 102). Står først — se `spotOrder`.
    */
@@ -138,19 +144,24 @@ export type RankedCandidate = {
 /**
  * Poengene som avgjør rekkefølgen.
  *
- *     poeng = score × vekt / 10 − trekk × plasser i samme klubb
+ *     poeng = score × vekt / 10 − trekk × (plasser + åpne tilbud i samme klubb)
  *
  * Scoren er klubbens egen, eller midten av nivået klubben har satt selv
  * (`rankingScore`): en komiker klubben har satt til 6, skal ikke stå bak en
  * på Auto med 5 fordi den manuelle scoren ikke ble lest.
  *
  * Med standardverdiene: ti poeng per scorepoeng, minus ett scorepoeng for
- * hver kveld komikeren allerede har hos klubben innen 30 dager. Show i
- * andre klubber teller ikke — ingen skal straffes for å jobbe.
+ * hver kveld komikeren allerede har hos klubben innen 30 dager, og for hvert
+ * tilbud hen venter på å svare på der. Show i andre klubber teller ikke —
+ * ingen skal straffes for å jobbe.
+ *
+ * Uten de åpne tilbudene sto de samme navnene øverst på hvert show som ble
+ * startet samme dag: rotasjonen så bare bekreftede plasser, og ingen hadde
+ * rukket å svare ennå.
  */
 export function candidatePoints(candidate: RankedCandidate, settings: BookingSettings): number {
   const quality = (rankingScore(candidate.score, candidate.skill_override) / 10) * settings.quality_weight
-  const rotation = candidate.clubBookingsInWindow * settings.rotation_penalty
+  const rotation = (candidate.clubBookingsInWindow + (candidate.openClubOffers ?? 0)) * settings.rotation_penalty
   return quality - rotation
 }
 
@@ -338,6 +349,8 @@ export type WaveRequirement = HardRequirement & {
   auto_started_at: string | null
   /** Bookeren tok en komiker ut og har ikke valgt ennå. Se migrasjon 094. */
   rebook_paused_at?: string | null
+  /** Bookeren har låst plassen. Motoren fyller den aldri. Se migrasjon 108. */
+  locked?: boolean
 }
 
 export type WaveEntry<R extends WaveRequirement> = ScarcityEntry & {
@@ -384,6 +397,8 @@ export function waveEntries<R extends WaveRequirement>({
     // Bookeren har tatt en komiker ut og skal selv velge om plassen fylles
     // for hånd eller av motoren. Til da står den — også i den daglige kjøringen.
     if (req.rebook_paused_at) return []
+    // Låst: bookeren fyller plassen selv.
+    if (req.locked) return []
 
     const target = offerTarget({ autoStartedAt: req.auto_started_at, now, settings, rush })
     const { slotsNeeded, currentPendingOffers, maxNewOffers } = offerQuota({
@@ -515,6 +530,62 @@ export function allocateWave(
   return result
 }
 
+/** Hvor mange reserver hver plass viser i «Review your line-up». */
+export const BACKUP_LIST_SIZE = 5
+
+/**
+ * Reservene per plass: de som spørres om ingen av dem som får tilbud nå,
+ * sier ja.
+ *
+ * Hver komiker står på høyst én plass sin liste. Før sto de samme navnene på
+ * flere plasser samtidig, og bookerne skjønte ikke at den som sier ja ett
+ * sted, forsvinner fra de andre (Tom, ClickUp «Auto-booking»). Fordelingen
+ * er den samme som motoren bruker (`allocateWave`): knappeste plass velger
+ * først, én om gangen. En komiker bookeren selv har lagt til på en plass
+ * (`pinned`), står der.
+ *
+ * `taken` er dem som alt får tilbud nå, eller er spurt fra før.
+ */
+export function allocateBackups(
+  spots: ReadonlyArray<ScarcityEntry & { order: readonly string[] }>,
+  taken: ReadonlySet<string>,
+  { size = BACKUP_LIST_SIZE, pinned = new Map() }: { size?: number; pinned?: ReadonlyMap<string, string> } = {},
+): Map<string, string[]> {
+  const result = new Map<string, string[]>(spots.map((spot) => [spot.requirementId, []]))
+  const used = new Set(taken)
+
+  // Bookerens egne valg først, i køens rekkefølge.
+  for (const spot of spots) {
+    const list = result.get(spot.requirementId)!
+    for (const artistId of spot.order) {
+      if (list.length >= size) break
+      if (pinned.get(artistId) !== spot.requirementId || used.has(artistId)) continue
+      used.add(artistId)
+      list.push(artistId)
+    }
+  }
+
+  const ordered = orderByScarcity([...spots])
+  for (let round = 0; round < size; round++) {
+    for (const spot of ordered) {
+      const list = result.get(spot.requirementId)!
+      if (list.length >= size) continue
+      const next = spot.order.find((artistId) => !used.has(artistId))
+      if (!next) continue
+      used.add(next)
+      list.push(next)
+    }
+  }
+
+  // Tilbake i køens rekkefølge, så opp og ned i dialogen gir mening.
+  for (const spot of spots) {
+    const position = new Map(spot.order.map((id, index) => [id, index]))
+    result.get(spot.requirementId)!.sort((a, b) => (position.get(a) ?? 0) - (position.get(b) ?? 0))
+  }
+
+  return result
+}
+
 /**
  * Hvem som får tilbud i denne bølgen, plass for plass.
  *
@@ -572,6 +643,8 @@ export type UnstartedSpotInput = {
   quantity: number
   auto_started_at: string | null
   rebook_paused_at: string | null
+  /** Låste plasser fylles ikke av forslaget. */
+  locked?: boolean
 }
 
 /**
@@ -594,6 +667,7 @@ export function unstartedSpots<T extends UnstartedSpotInput>(
   return requirements.filter((req) =>
     !req.auto_started_at
     && !req.rebook_paused_at
+    && !req.locked
     && (taken.get(req.id) ?? 0) < Math.max(1, req.quantity),
   )
 }

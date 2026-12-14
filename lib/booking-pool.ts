@@ -42,6 +42,11 @@ export type PoolComedian = {
   sameDayBookings: ArtistBooking[]
   /** Bekreftede plasser i samme klubb, andre show, rundt showdatoen. */
   clubBookings: Array<{ show_id: string; date: string }>
+  /**
+   * Ubesvarte tilbud på klubbens andre kommende show, uansett hvem som sendte
+   * dem. Se `atOpenOfferCap`. Mangler = 0 (simuleringen).
+   */
+  openClubOffers?: number
 }
 
 export type PoolShow = { id: string; date: string; start_time: string | null }
@@ -68,6 +73,20 @@ export function poolExclusion(comedian: Pick<PoolComedian, 'approved' | 'onRoste
  */
 export function canHoldOffer(comedian: Pick<PoolComedian, 'approved' | 'onRoster'>): boolean {
   return comedian.approved && comedian.onRoster
+}
+
+/**
+ * Har komikeren så mange ubesvarte tilbud i klubben at motoren ikke sender
+ * flere? Gjelder bare nye tilbud fra motoren — et tilbud som alt er ute,
+ * står, og bookeren kan alltid sende selv. Databasen håndhever det samme
+ * taket (migrasjon 108), så to kjøringer samtidig ikke kan gå forbi det.
+ */
+export function atOpenOfferCap(
+  comedian: Pick<PoolComedian, 'openClubOffers'>,
+  settings: Pick<BookingSettings, 'max_open_offers_per_comedian'>,
+): boolean {
+  const cap = settings.max_open_offers_per_comedian
+  return cap > 0 && (comedian.openClubOffers ?? 0) >= cap
 }
 
 function addDays(date: string, days: number): string {
@@ -124,6 +143,7 @@ export function toCandidate<T extends PoolComedian>(comedian: T, show: PoolShow,
     score: comedian.score,
     skill_override: comedian.skill_override,
     applied: comedian.applied,
+    openClubOffers: comedian.openClubOffers ?? 0,
     unavailable: comedian.unavailable,
     conflicted: isConflicted(comedian, show, settings),
     ...rotationFacts(comedian, show, settings),

@@ -50,8 +50,9 @@ export default async function ShowDetailPage({
   const db = createAdminClient()
   const shouldLoadTickets = tab === 'tickets'
   const shouldLoadRelatedArtists = tab === 'overview' || tab === 'lineup'
-  // The overview's booking card offers and adds artists straight from a row.
-  const shouldLoadSelectableArtists = tab === 'lineup' || tab === 'overview'
+  // Komikerne bookeren kan velge selv. Bare Lineup: Overview er lesbar, ikke
+  // et sted å booke (Tom, ClickUp «Overview fane»).
+  const shouldLoadSelectableArtists = tab === 'lineup'
 
   const [
     { data: show },
@@ -106,7 +107,7 @@ export default async function ShowDetailPage({
   // Klubbens spot-typer til rollemenyene (migrasjon 100). Bare der de vises.
   // Uten klubb (eller uten aktive typer) gjelder standardlista — `undefined`
   // gir komponentene den.
-  const clubTypeNames = tab === 'overview' || tab === 'lineup'
+  const clubTypeNames = tab === 'lineup'
     ? activeSpotTypes(await getClubSpotTypes(db, show.club_id)).map((type) => type.name)
     : []
   const spotTypeNames = clubTypeNames.length > 0 ? clubTypeNames : undefined
@@ -429,19 +430,12 @@ export default async function ShowDetailPage({
           <OverviewTab
             show={show}
             spots={bookingSpots}
-            bookingCandidates={bookingCandidates.map((artist) => ({
-              id: artist.id,
-              full_name: artist.full_name,
-              stage_name: artist.stage_name,
-              category: artist.category,
-            }))}
             ticketsSold={ticketsSold}
             hasRequirements={(requirements ?? []).length > 0}
             allSlotsFilled={allSlotsFilled}
             locations={locations}
             ticketTypes={adminTicketTypes}
             updateShowDetailsAction={updateShowDetailsAction}
-            spotTypeNames={spotTypeNames}
           />
         )}
 
@@ -467,6 +461,7 @@ export default async function ShowDetailPage({
                   r.compensation_type ?? '',
                   r.compensation_amount ?? '',
                   r.compensation_percent ?? '',
+                  r.locked ? 'locked' : '',
                 ].join(':')).join('|')}
                 showId={show.id}
                 showStatus={show.status}
@@ -482,10 +477,17 @@ export default async function ShowDetailPage({
                   compensation_type: (r.compensation_type ?? null) as RequirementCompensationType | null,
                   compensation_amount: r.compensation_amount ?? null,
                   compensation_percent: r.compensation_percent ?? null,
+                  locked: r.locked ?? false,
                 }))}
                 percentLimit={percentLimit}
                 matchCounts={requirementMatchCounts}
                 spotTypeNames={spotTypeNames}
+                chooseArtists={bookingCandidates.map((artist) => ({
+                  id: artist.id,
+                  full_name: artist.full_name,
+                  stage_name: artist.stage_name,
+                  category: artist.category,
+                }))}
               />
             : <LineupTab
                 showId={show.id}
@@ -503,6 +505,7 @@ export default async function ShowDetailPage({
                   duration_minutes: r.duration_minutes ?? null,
                   rebook_paused_at: r.rebook_paused_at ?? null,
                   auto_started_at: r.auto_started_at ?? null,
+                  locked: r.locked ?? false,
                   compensation_type: (r.compensation_type ?? null) as RequirementCompensationType | null,
                   compensation_amount: r.compensation_amount ?? null,
                   compensation_percent: r.compensation_percent ?? null,

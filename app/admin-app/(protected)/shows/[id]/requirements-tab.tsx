@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { ChevronDown, Copy, Plus, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronUp, Copy, Plus, Trash2 } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -33,7 +33,8 @@ import { spotTypeMenuOptions } from '@/lib/spot-types'
 import { MAX_SPOT_DURATION, MIN_SPOT_DURATION } from '@/lib/spot-duration'
 import { RoleIcon } from '@/components/admin/show-booking-card'
 import { StartBookingCard } from './lineup-queue-dialog'
-import { SpotIconButton, SpotNumber, spotCardClass } from './lineup-ui'
+import { ChooseComedianButton, LockSpotButton, SpotIconButton, SpotNumber, spotCardClass } from './lineup-ui'
+import type { LineupArtist } from '@/components/admin/artist-picker'
 import type { RequirementCompensationType, RequirementEnergy, RequirementGender, SkillLevel } from '@/types/database'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -49,6 +50,8 @@ type Requirement = {
   compensation_type: RequirementCompensationType | null
   compensation_amount: number | null
   compensation_percent: number | null
+  /** Låst av bookeren. Se migrasjon 108. */
+  locked: boolean
 }
 
 type ReqState = {
@@ -95,6 +98,8 @@ type Props = {
   matchCounts: Record<string, { total: number; withoutSkill: number }>
   /** Klubbens aktive spot-typer, i klubbens rekkefølge. Se lib/spot-types.ts. */
   spotTypeNames?: string[]
+  /** Komikerne bookeren kan velge selv («Choose comedian»). */
+  chooseArtists?: LineupArtist[]
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -381,6 +386,7 @@ export function RequirementsTab({
   percentLimit,
   matchCounts,
   spotTypeNames = ARTIST_ROLE_LABEL_OPTIONS,
+  chooseArtists = [],
 }: Props) {
   const router = useRouter()
 
@@ -633,6 +639,16 @@ export function RequirementsTab({
     saveOrder(nextOrderedIds, previousOrderedIds)
   }
 
+  /** Opp eller ned ett hakk. Dra og slipp virker ikke med fingeren på mobil. */
+  function moveByOne(id: string, delta: -1 | 1) {
+    const from = orderedIds.indexOf(id)
+    const to = from + delta
+    if (from < 0 || to < 0 || to >= orderedIds.length) return
+    const next = [...orderedIds]
+    ;[next[from], next[to]] = [next[to], next[from]]
+    saveOrder(next, orderedIds)
+  }
+
   // ── Spot actions ────────────────────────────────────────────────────────────
 
   /** Samme plass én gang til — rolle, kriterier og honorar følger med. */
@@ -847,6 +863,42 @@ export function RequirementsTab({
                   )}
 
                   <div className="ml-auto flex shrink-0 items-center gap-1.5">
+                    {canEdit && (
+                      <span className="flex items-center gap-1 sm:hidden">
+                        <SpotIconButton
+                          onClick={() => moveByOne(req.id, -1)}
+                          disabled={isReordering || index === 0}
+                          aria-label={`Move the ${state.role_name} spot up`}
+                          title="Move up"
+                        >
+                          <ChevronUp className="size-4" />
+                        </SpotIconButton>
+                        <SpotIconButton
+                          onClick={() => moveByOne(req.id, 1)}
+                          disabled={isReordering || index === orderedRequirements.length - 1}
+                          aria-label={`Move the ${state.role_name} spot down`}
+                          title="Move down"
+                        >
+                          <ChevronDown className="size-4" />
+                        </SpotIconButton>
+                      </span>
+                    )}
+                    {canEdit && (
+                      <ChooseComedianButton
+                        showId={showId}
+                        requirementId={req.id}
+                        roleName={state.role_name}
+                        artists={chooseArtists}
+                      />
+                    )}
+                    {canEdit && (
+                      <LockSpotButton
+                        showId={showId}
+                        requirementId={req.id}
+                        roleName={state.role_name}
+                        locked={req.locked}
+                      />
+                    )}
                     <SpotIconButton
                       onClick={() => duplicateRequirement(state)}
                       disabled={isAdding}

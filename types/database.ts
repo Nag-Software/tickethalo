@@ -412,6 +412,8 @@ export type Show = {
   /** Satt = bookeren har stengt billettsalget. Showet er fortsatt synlig. */
   ticket_sales_closed_at: string | null
   ticket_sales_closed_by: string | null
+  /** Motoren sender ingen nye tilbud før dette. Ti minutter etter Start booking. Migrasjon 108. */
+  offers_hold_until: string | null
   /** Satt = slettet, men arkivert fordi showet har salgshistorikk. Se `delete_show`. */
   deleted_at: string | null
   deleted_by: string | null
@@ -509,6 +511,8 @@ export type ShowRequirement = {
    * selv eller «Auto-book new». Satt = motoren rører den ikke.
    */
   rebook_paused_at: string | null
+  /** Bookeren har låst plassen («Lock spot»). Auto-bookeren rører den ikke. Migrasjon 108. */
+  locked: boolean
   /** Minutter på scenen. Null = ikke satt. Se `formatDuration` i lib/spot-duration.ts. */
   duration_minutes: number | null
   compensation_type: RequirementCompensationType | null
@@ -1003,6 +1007,7 @@ export type BookingScoringConfig = {
   rush_days: number
   reminder_hours: number
   lineup_deadline_days: number
+  max_open_offers_per_comedian: number
   updated_at: string
 }
 
@@ -1487,6 +1492,7 @@ export type Database = {
           submissions_open?: boolean
           auto_started_at?: string | null
           rebook_paused_at?: string | null
+          locked?: boolean
           duration_minutes?: number | null
           compensation_type?: RequirementCompensationType | null
           compensation_amount?: number | null
@@ -1758,6 +1764,7 @@ export type Database = {
           rush_days?: number
           reminder_hours?: number
           lineup_deadline_days?: number
+          max_open_offers_per_comedian?: number
           updated_at?: string
         }
         Update: Partial<Omit<BookingScoringConfig, 'id'>>

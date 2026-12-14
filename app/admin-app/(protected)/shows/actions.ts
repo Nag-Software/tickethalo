@@ -8,7 +8,16 @@ import { copyTicketTypes } from '@/lib/ticket-types-copy'
 import { acceptBookingOfferById, automateFullbookedShow, cancelConfirmedSpotForOffer, runAutomaticBookingForShow, sendManualBookingOffer, startAutoBooking } from '@/lib/actions/booking'
 import { publishShow } from '@/lib/show-publish'
 import { parseDuration } from '@/lib/spot-duration'
-import { getLineupQueue, runBookingWave, saveLineupQueues, type LineupQueue, type LineupQueueInput } from '@/lib/booking-engine'
+import {
+  getLineupQueue,
+  holdOffers,
+  saveLineupQueueChoices,
+  saveLineupQueues,
+  setRequirementLocked,
+  type LineupQueue,
+  type LineupQueueChoices,
+  type LineupQueueInput,
+} from '@/lib/booking-engine'
 import { runAfterResponse } from '@/lib/background'
 import { notifyClubWaitlist } from '@/lib/waitlist'
 import { assertOfferAccess, assertRequirementAccess, assertShowAccess, assertSpotAccess, getDefaultClubIdForAdmin } from '@/lib/club-auth'
@@ -634,7 +643,7 @@ export async function getLineupQueueAction(showId: string, startSpotIds?: string
 async function stillUnstartedSpots(db: ReturnType<typeof createAdminClient>, showId: string, spotIds: string[]) {
   const [{ data: rows, error }, { data: spots }, { data: offers }] = await Promise.all([
     db.from('show_requirements')
-      .select('id, quantity, submissions_open, auto_started_at, rebook_paused_at')
+      .select('id, quantity, submissions_open, auto_started_at, rebook_paused_at, locked')
       .eq('show_id', showId)
       .in('id', spotIds),
     db.from('confirmed_spots')
@@ -698,6 +707,25 @@ function lineupQueuesFromForm(value: FormDataEntryValue | null): LineupQueueInpu
   }
 }
 
+/** «Remove from show» og låsene fra dialogen. Mangler feltet, er ingenting endret. */
+function lineupChoicesFromForm(value: FormDataEntryValue | null): LineupQueueChoices {
+  const empty: LineupQueueChoices = { excluded: [], restored: [], locks: {} }
+  if (typeof value !== 'string' || !value.trim()) return empty
+  try {
+    const parsed = JSON.parse(value) as { excluded?: unknown; restored?: unknown; locks?: unknown }
+    const ids = (list: unknown) => Array.isArray(list) ? list.filter((id): id is string => typeof id === 'string') : []
+    const locks: Record<string, boolean> = {}
+    if (parsed.locks && typeof parsed.locks === 'object' && !Array.isArray(parsed.locks)) {
+      for (const [id, locked] of Object.entries(parsed.locks as Record<string, unknown>)) {
+        if (typeof locked === 'boolean') locks[id] = locked
+      }
+    }
+    return { excluded: ids(parsed.excluded), restored: ids(parsed.restored), locks }
+  } catch {
+    return empty
+  }
+}
+
 /**
  * Lagrer køen på et show som er i gang.
  *
@@ -711,6 +739,9 @@ export async function saveLineupQueueAction(formData: FormData) {
   if (!queues) throw new Error('The queue could not be read. Open it again and retry.')
 
   await saveLineupQueues(showId, show.club_id ?? null, queues)
+  await saveLineupQueueChoices(showId, show.club_id ?? null, lineupChoicesFromForm(formData.get('choices')))
+  // Ti minutter før noe går ut, så bookeren rekker å rette opp. Se migrasjon 108.
+  await holdOffers(showId)
   scheduleShowAutomation(showId, 'queue-saved')
   revalidatePath(`/admin-app/shows/${showId}`)
   return { ok: true as const }
@@ -749,6 +780,12 @@ export async function startBookingAction(formData: FormData) {
 
   // Køen lagres før bookingen starter, så den første bølgen følger den.
   if (queues) await saveLineupQueues(showId, show.club_id ?? null, queues)
+  await saveLineupQueueChoices(showId, show.club_id ?? null, lineupChoicesFromForm(formData.get('choices')))
+
+  // Tilbudene venter ti minutter. Rydder bookeren i lineupen rett etter
+  // Start booking, har ingen komiker fått noe ennå. Bookeren får ikke vite
+  // om ventetiden (Tom, ClickUp «Auto-booking»). Se /api/cron/booking-release.
+  await holdOffers(showId)
 
   const { data: started } = await db
     .from('shows')
@@ -780,14 +817,24 @@ export async function startBookingAction(formData: FormData) {
     await startAutoBooking(showId, undefined, { restart: (started ?? []).length > 0 })
   }
 
-  // Fra dialogen går den første bølgen ut nå, mens bookeren venter, så
-  // tallet i bekreftelsen er det som faktisk ble sendt. Bølgene etter følger
-  // den samme køen.
-  const sent = queues ? await runBookingWave(showId) : null
+  // Den første bølgen går ut når ventetiden er over. Dialogen viser selv
+  // hvor mange som får tilbud — det er det samme tallet motoren sender.
   scheduleShowAutomation(showId, 'manual-start')
   revalidatePath(`/admin-app/shows/${showId}`)
 
-  return { ok: true as const, offersSent: sent?.offersCreated ?? null }
+  return { ok: true as const }
+}
+
+/** «Lock spot»: auto-bookeren sender ikke tilbud på plassen. Se migrasjon 108. */
+export async function setRequirementLockedAction(formData: FormData) {
+  const showId = String(formData.get('show_id') ?? '')
+  const reqId = String(formData.get('req_id') ?? '')
+  const locked = formData.get('locked') === 'true'
+  await assertRequirementAccess(showId, reqId)
+
+  await setRequirementLocked(createAdminClient(), showId, reqId, locked)
+  if (!locked) scheduleShowAutomation(showId, `unlock-${reqId}`)
+  revalidatePath(`/admin-app/shows/${showId}`)
 }
 
 export async function updateShowDetailsAction(formData: FormData) {

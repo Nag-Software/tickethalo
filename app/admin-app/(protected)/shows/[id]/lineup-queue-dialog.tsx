@@ -1,7 +1,7 @@
 'use client'
 
 import * as React from 'react'
-import { ChevronDown, ChevronUp, CircleHelp, GripVertical, Plus, RefreshCw, Sparkles, TriangleAlert, X } from 'lucide-react'
+import { ChevronDown, ChevronUp, CircleHelp, GripVertical, Lock, LockOpen, Plus, RefreshCw, Search, Sparkles, TriangleAlert, Undo2, UserX, X } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
@@ -9,10 +9,11 @@ import { formatDuration } from '@/lib/spot-duration'
 import { Avatar as UiAvatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { SkillLevelBadge } from '@/components/admin/artist-badges'
 import { RoleIcon } from '@/components/admin/show-booking-card'
-import { allocateWave, type AllocationSpot } from '@/lib/booking-rules'
+import { allocateBackups, allocateWave, BACKUP_LIST_SIZE, type AllocationSpot } from '@/lib/booking-rules'
 import type {
   LineupQueue,
   LineupQueueSpot,
@@ -122,6 +123,12 @@ export function LineupQueueDialog({ showId, open, onOpenChange, mode, canStartBo
   const [selectedId, setSelectedId] = React.useState<string | null>(null)
   const [queues, setQueues] = React.useState<Record<string, QueueComedian[]>>({})
   const [addable, setAddable] = React.useState<Record<string, Addable[]>>({})
+  // «Remove from show»: borte fra alle plassene. Angres fra linja nederst.
+  const [excluded, setExcluded] = React.useState<QueueComedian[]>([])
+  // Låst eller ikke, slik bookeren har satt det i dialogen.
+  const [locks, setLocks] = React.useState<Record<string, boolean>>({})
+  // Komikere bookeren selv har lagt til på en plass: de står der.
+  const [pinned, setPinned] = React.useState<Map<string, string>>(new Map())
   const [isLoading, startLoading] = React.useTransition()
   const [isSaving, startSaving] = React.useTransition()
 
@@ -138,6 +145,9 @@ export function LineupQueueDialog({ showId, open, onOpenChange, mode, canStartBo
         setData(result)
         setQueues(Object.fromEntries(result.spots.map((spot) => [spot.requirementId, spot.queue])))
         setAddable(Object.fromEntries(result.spots.map((spot) => [spot.requirementId, spot.addable])))
+        setExcluded(result.excluded)
+        setLocks(Object.fromEntries(result.spots.map((spot) => [spot.requirementId, spot.locked])))
+        setPinned(new Map())
         setSelectedId((current) =>
           current && result.spots.some((spot) => spot.requirementId === current)
             ? current
@@ -153,9 +163,23 @@ export function LineupQueueDialog({ showId, open, onOpenChange, mode, canStartBo
     if (open) load()
   }, [open, load])
 
-  const activeSpots = React.useMemo(
+  const excludedIds = React.useMemo(() => new Set(excluded.map((row) => row.artistId)), [excluded])
+
+  // Køen slik den vises: uten dem som er tatt av showet.
+  const visibleQueues = React.useMemo(
+    () => Object.fromEntries(Object.entries(queues).map(([id, rows]) => [id, rows.filter((row) => !excludedIds.has(row.artistId))])),
+    [queues, excludedIds],
+  )
+
+  // Plassene som lagres: ikke ferdige, og ikke låst. Låses en plass i
+  // dialogen, går ingen tilbud ut der.
+  const savedSpots = React.useMemo(
     () => (data?.spots ?? []).filter((spot) => !spot.note && spot.nowCount + spot.tomorrowCount + spot.slotsNeeded > 0),
     [data],
+  )
+  const activeSpots = React.useMemo(
+    () => savedSpots.filter((spot) => !locks[spot.requirementId]),
+    [savedSpots, locks],
   )
 
   // Samme fordeling som motoren: hvem som får tilbud nå, og på hvilken plass.
@@ -167,12 +191,29 @@ export function LineupQueueDialog({ showId, open, onOpenChange, mode, canStartBo
         lineupPosition: spot.position,
         slotsNeeded: spot.slotsNeeded,
         maxNewOffers: spot.nowCount,
-        candidateCount: (queues[spot.requirementId]?.length ?? 0)
-          + (addable[spot.requirementId] ?? []).filter((row) => !row.removed).length,
-        order: (queues[spot.requirementId] ?? []).map((row) => row.artistId),
+        candidateCount: (visibleQueues[spot.requirementId]?.length ?? 0)
+          + (addable[spot.requirementId] ?? []).filter((row) => !row.removed && !excludedIds.has(row.artistId)).length,
+        order: (visibleQueues[spot.requirementId] ?? []).map((row) => row.artistId),
       }))
     return allocateWave(spots)
-  }, [activeSpots, queues, addable])
+  }, [activeSpots, visibleQueues, addable, excludedIds])
+
+  // Reservene: høyst fem per plass, og hver komiker på én plass. Se `allocateBackups`.
+  // Også pausede plasser: køen der kan ordnes før «Auto-book new».
+  const backupSpots = React.useMemo(
+    () => (data?.spots ?? []).filter((spot) => (!spot.note || spot.note === 'paused') && !locks[spot.requirementId]),
+    [data, locks],
+  )
+  const backups = React.useMemo(() => allocateBackups(
+    backupSpots.map((spot) => ({
+      requirementId: spot.requirementId,
+      lineupPosition: spot.position,
+      candidateCount: visibleQueues[spot.requirementId]?.length ?? 0,
+      order: (visibleQueues[spot.requirementId] ?? []).map((row) => row.artistId),
+    })),
+    new Set(allocation.map((row) => row.artistId)),
+    { pinned },
+  ), [backupSpots, visibleQueues, allocation, pinned])
 
   const offeredFor = React.useMemo(() => {
     const map = new Map<string, string>()
@@ -199,29 +240,66 @@ export function LineupQueueDialog({ showId, open, onOpenChange, mode, canStartBo
     })
   }
 
-  function remove(requirementId: string, index: number) {
-    const row = queues[requirementId]?.[index]
+  /** «Remove from spot»: ut av denne plassens kø. Kan fortsatt spørres om en annen plass. */
+  function remove(requirementId: string, artistId: string) {
+    const row = queues[requirementId]?.find((item) => item.artistId === artistId)
     if (!row) return
-    setQueues((prev) => ({ ...prev, [requirementId]: (prev[requirementId] ?? []).filter((_, i) => i !== index) }))
+    setQueues((prev) => ({ ...prev, [requirementId]: (prev[requirementId] ?? []).filter((item) => item.artistId !== artistId) }))
     setAddable((prev) => ({ ...prev, [requirementId]: [{ ...row, removed: true }, ...(prev[requirementId] ?? [])] }))
+    setPinned((prev) => {
+      if (prev.get(artistId) !== requirementId) return prev
+      const next = new Map(prev)
+      next.delete(artistId)
+      return next
+    })
   }
 
+  /** «Remove from show»: borte fra alle plassene, og motoren spør hen aldri om showet. */
+  function removeFromShow(row: QueueComedian) {
+    setExcluded((prev) => prev.some((item) => item.artistId === row.artistId) ? prev : [...prev, row])
+    setPinned((prev) => {
+      if (!prev.has(row.artistId)) return prev
+      const next = new Map(prev)
+      next.delete(row.artistId)
+      return next
+    })
+  }
+
+  function restoreToShow(artistId: string) {
+    setExcluded((prev) => prev.filter((row) => row.artistId !== artistId))
+  }
+
+  /**
+   * Legger en komiker til på plassen. Hen havner rett under dem som får
+   * tilbud nå, og blir stående på denne plassen (`pinned`).
+   */
   function add(requirementId: string, artistId: string) {
-    const row = addable[requirementId]?.find((item) => item.artistId === artistId)
+    const nowIds = allocation.filter((row) => row.requirementId === requirementId).map((row) => row.artistId)
+    const list = queues[requirementId] ?? []
+    const existing = list.find((item) => item.artistId === artistId)
+    const fromAddable = addable[requirementId]?.find((item) => item.artistId === artistId)
+    const row: QueueComedian | undefined = existing ?? (fromAddable && {
+      artistId: fromAddable.artistId,
+      name: fromAddable.name,
+      initials: fromAddable.initials,
+      imageUrl: fromAddable.imageUrl,
+      skillLevel: fromAddable.skillLevel,
+      lastClubBookingDate: fromAddable.lastClubBookingDate,
+      applied: fromAddable.applied,
+    })
     if (!row) return
+
     setAddable((prev) => ({ ...prev, [requirementId]: (prev[requirementId] ?? []).filter((item) => item.artistId !== artistId) }))
-    setQueues((prev) => ({
-      ...prev,
-      [requirementId]: [...(prev[requirementId] ?? []), {
-        artistId: row.artistId,
-        name: row.name,
-        initials: row.initials,
-        imageUrl: row.imageUrl,
-        skillLevel: row.skillLevel,
-        lastClubBookingDate: row.lastClubBookingDate,
-        applied: row.applied,
-      }],
-    }))
+    setQueues((prev) => {
+      const rest = (prev[requirementId] ?? []).filter((item) => item.artistId !== artistId)
+      const lastNow = rest.reduce((last, item, index) => nowIds.includes(item.artistId) ? index : last, -1)
+      return { ...prev, [requirementId]: [...rest.slice(0, lastNow + 1), row, ...rest.slice(lastNow + 1)] }
+    })
+    setPinned((prev) => new Map(prev).set(artistId, requirementId))
+  }
+
+  function toggleLock(requirementId: string) {
+    setLocks((prev) => ({ ...prev, [requirementId]: !prev[requirementId] }))
   }
 
   function queuesPayload() {
@@ -231,21 +309,31 @@ export function LineupQueueDialog({ showId, open, onOpenChange, mode, canStartBo
     }])))
   }
 
+  function choicesPayload() {
+    const before = new Set((data?.excluded ?? []).map((row) => row.artistId))
+    return JSON.stringify({
+      excluded: [...excludedIds].filter((id) => !before.has(id)),
+      restored: [...before].filter((id) => !excludedIds.has(id)),
+      locks: Object.fromEntries((data?.spots ?? [])
+        .filter((spot) => Boolean(locks[spot.requirementId]) !== spot.locked)
+        .map((spot) => [spot.requirementId, Boolean(locks[spot.requirementId])])),
+    })
+  }
+
   function submit() {
     const fd = new FormData()
     fd.set('show_id', showId)
     fd.set('queues', queuesPayload())
+    fd.set('choices', choicesPayload())
     if (spotIdsKey) fd.set('spot_ids', spotIdsKey)
+    const sent = offersNow
 
     startSaving(async () => {
       try {
         if (mode === 'start') {
-          const result = await startBookingAction(fd)
-          const sent = result?.offersSent
+          await startBookingAction(fd)
           const what = spotIdsKey ? 'Auto-booking started on the remaining spots' : 'Booking started'
-          toast.success(sent == null
-            ? `${what}! Offers go out to matching artists.`
-            : `${what}! ${sent} offer${sent === 1 ? '' : 's'} sent.`)
+          toast.success(`${what}! ${sent} offer${sent === 1 ? '' : 's'} sent.`)
         } else {
           await saveLineupQueueAction(fd)
           toast.success('Queue saved. Offers follow the new order.')
@@ -309,7 +397,7 @@ export function LineupQueueDialog({ showId, open, onOpenChange, mode, canStartBo
               className="flex shrink-0 gap-1.5 overflow-x-auto border-b px-3 py-2.5 sm:flex-col sm:overflow-y-auto sm:border-b-0 sm:border-r sm:px-2.5 sm:py-3"
             >
               {data.spots.map((spot) => {
-                const first = firstInLine(spot, queues[spot.requirementId] ?? [], offeredFor)
+                const first = firstInLine(spot, visibleQueues[spot.requirementId] ?? [], offeredFor)
                 const isSelected = spot.requirementId === selectedId
                 return (
                   <button
@@ -328,7 +416,9 @@ export function LineupQueueDialog({ showId, open, onOpenChange, mode, canStartBo
                     <span className="min-w-0">
                       <span className="block truncate text-sm font-semibold">{spot.roleName}</span>
                       <span className="block truncate text-[11px] text-muted-foreground">
-                        {spot.note === 'paused'
+                        {locks[spot.requirementId]
+                            ? 'Locked'
+                            : spot.note === 'paused'
                             ? 'Paused'
                             : spot.note === 'filled'
                             ? 'Filled'
@@ -347,19 +437,30 @@ export function LineupQueueDialog({ showId, open, onOpenChange, mode, canStartBo
                 <SpotQueue
                   spot={selected}
                   rows={queues[selected.requirementId] ?? []}
-                  addable={addable[selected.requirementId] ?? []}
+                  addable={(addable[selected.requirementId] ?? []).filter((row) => !excludedIds.has(row.artistId))}
+                  excludedIds={excludedIds}
                   offeredFor={offeredFor}
+                  backups={backups.get(selected.requirementId) ?? []}
+                  locked={Boolean(locks[selected.requirementId])}
+                  canLock={savedSpots.some((spot) => spot.requirementId === selected.requirementId)}
                   rush={data.rush}
                   started={data.show.started}
                   today={today}
                   disabled={busy}
                   onMove={(from, to) => move(selected.requirementId, from, to)}
-                  onRemove={(index) => remove(selected.requirementId, index)}
+                  onRemove={(artistId) => remove(selected.requirementId, artistId)}
+                  onRemoveFromShow={removeFromShow}
                   onAdd={(artistId) => add(selected.requirementId, artistId)}
+                  onToggleLock={() => toggleLock(selected.requirementId)}
                 />
               )}
             </div>
           </div>
+        )}
+
+        {/* ── Tatt av showet ── */}
+        {excluded.length > 0 && (
+          <RemovedFromShow rows={excluded} disabled={busy} onRestore={restoreToShow} />
         )}
 
         {/* ── Footer ── */}
@@ -420,6 +521,35 @@ function QueueHelp({ rush, started }: { rush: boolean; started: boolean }) {
             </p>
           </div>
         </div>
+        {/* De to fjern-knappene ser like ut i størrelse, men gjør svært
+            forskjellige ting. Her står forskjellen i klartekst. */}
+        <div className="flex gap-2.5">
+          <X className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <div>
+            <p className="font-semibold">Remove from this spot</p>
+            <p className="text-muted-foreground">
+              Takes the comedian out of this spot&apos;s queue only. They can still be asked for the other spots on the show, and you can add them back with Add comedian.
+            </p>
+          </div>
+        </div>
+        <div className="flex gap-2.5">
+          <UserX className="mt-0.5 size-4 shrink-0 text-red-600 dark:text-red-400" aria-hidden />
+          <div>
+            <p className="font-semibold">Remove from the show</p>
+            <p className="text-muted-foreground">
+              Takes the comedian off every spot. The auto-booker never offers them this show. Restore them from the red line at the bottom before you {started ? 'save' : 'start'}.
+            </p>
+          </div>
+        </div>
+        <div className="flex gap-2.5">
+          <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <div>
+            <p className="font-semibold">Lock spot</p>
+            <p className="text-muted-foreground">
+              The auto-booker sends no offers on a locked spot. Choose the comedian yourself in the line-up.
+            </p>
+          </div>
+        </div>
       </PopoverContent>
     </Popover>
   )
@@ -432,52 +562,64 @@ function firstInLine(spot: LineupQueueSpot, rows: QueueComedian[], offeredFor: R
   return (offered ?? waiting ?? null)?.name ?? null
 }
 
-type Group = 'now' | 'next' | 'rest'
+type Group = 'now' | 'backup'
 
-/** Så mange av de neste vises gråtonet under dem som får tilbud nå. */
-const NEXT_SHOWN = 2
-
-function groupText(group: Group, started: boolean) {
-  switch (group) {
-    case 'now':
-      return started
-        ? 'These comedians get an offer when you save. The first to accept is booked.'
-        : 'These comedians get an offer. The first to accept is booked.'
-    case 'next':
-      return 'If none of the above accept by tomorrow, the next on the list get an offer.'
-    case 'rest':
-      return 'Later, until the spot is filled'
+function groupText(group: Group, started: boolean, rush: boolean, plain: boolean) {
+  if (group === 'now') {
+    return started
+      ? 'These comedians get an offer when you save. The first to accept is booked.'
+      : 'These comedians get an offer. The first to accept is booked.'
   }
+  if (plain) return 'Asked in this order'
+  return rush
+    ? 'If someone says no, these are asked next.'
+    : 'If none of the above accept by tomorrow, these are asked next.'
 }
 
 function SpotQueue({
   spot,
   rows,
   addable,
+  excludedIds,
   offeredFor,
+  backups,
+  locked,
+  canLock,
   rush,
   started,
   today,
   disabled,
   onMove,
   onRemove,
+  onRemoveFromShow,
   onAdd,
+  onToggleLock,
 }: {
   spot: LineupQueueSpot
+  /** Hele køen på plassen, også dem som ikke vises. */
   rows: QueueComedian[]
   addable: Addable[]
+  excludedIds: ReadonlySet<string>
   offeredFor: ReadonlyMap<string, string>
+  /** Reservene på plassen, i køens rekkefølge. Se `allocateBackups`. */
+  backups: readonly string[]
+  locked: boolean
+  /** Plassen er med i det som lagres, så låsen kan endres her. */
+  canLock: boolean
   rush: boolean
   started: boolean
   today: Date
   disabled: boolean
   onMove: (from: number, to: number) => void
-  onRemove: (index: number) => void
+  onRemove: (artistId: string) => void
+  onRemoveFromShow: (row: QueueComedian) => void
   onAdd: (artistId: string) => void
+  onToggleLock: () => void
 }) {
   const [dragIndex, setDragIndex] = React.useState<number | null>(null)
   const [dropIndex, setDropIndex] = React.useState<number | null>(null)
   const [adding, setAdding] = React.useState(false)
+  const [search, setSearch] = React.useState('')
 
   // 1 slipper alle inn, så her står det rett ut.
   const criterion = spot.minSkillLevel && spot.minSkillLevel > 1 ? `Min. skill ${skillRequirementLabel(spot.minSkillLevel)}` : 'Any skill level'
@@ -485,57 +627,73 @@ function SpotQueue({
   // nettopp da køen betyr noe.
   // En plass som ikke er startet, er ikke med i det som lagres (`activeSpots`),
   // så den kan ikke ordnes her — det gjøres når den startes fra kortet.
-  const editable = !spot.note || spot.note === 'paused'
+  const editable = (!spot.note || spot.note === 'paused') && !locked
 
-  const [showAll, setShowAll] = React.useState(false)
-
-  // En komiker får aldri to tilbud på samme show (`allocateWave`). Den som får
-  // tilbudet på en annen plass, vises ikke her: logikken forvirret bookerne
-  // (Tom, 2026-12-01), og den som står øverst er uansett den som spørres først.
-  const here: Array<{ row: QueueComedian; index: number }> = []
-  rows.forEach((row, index) => {
-    const offeredOn = offeredFor.get(row.artistId)
-    if (offeredOn == null || offeredOn === spot.requirementId) here.push({ row, index })
-  })
-
-  // To grupper (Tom, 2026-12-01): de som får tilbud nå, og de neste som
-  // får tilbud i morgen hvis ingen har sagt ja. Resten bak «Show more».
-  // Ved kort frist går alle tilbudene ut med en gang, og det er ingen neste.
+  // To lister (Tom, ClickUp «Auto-booking»): de som får tilbud nå, og høyst
+  // fem reserver. En komiker står bare på én plass sin liste — den som får
+  // tilbud et annet sted, eller er reserve der, vises ikke her.
   //
   // Uten tilbud nå (pauset plass, eller plassen har nådd taket) lover vi
-  // ingenting: køen vises som den er, uten tekst og uten gråtone. «De neste»
-  // står bare når motoren faktisk har en runde til (`tomorrowCount`).
-  const nowSize = spot.nowCount
-  const plain = nowSize === 0
-  const nextSize = rush || plain || spot.tomorrowCount === 0 ? 0 : NEXT_SHOWN
-  const topSize = plain ? NEXT_SHOWN * 2 : nowSize
-  const items = here.map(({ row, index }, place) => {
-    const group: Group = place < topSize ? 'now' : place < topSize + nextSize ? 'next' : 'rest'
-    let heading: Group | null = null
-    if (place === 0 && !plain) heading = 'now'
-    else if (place === topSize && nextSize > 0) heading = 'next'
-    else if (place === topSize + nextSize && showAll && !plain) heading = 'rest'
-    // Opp/ned bytter med naboen i køen som vises.
-    const before = here[place - 1]?.index
-    const after = here[place + 1]?.index
-    return { row, index, place, group, heading, before, after }
+  // ingenting om hvem som spørres når: lista er bare køens rekkefølge.
+  // Det samme når plassen har nådd taket: ingen ny runde i morgen.
+  const plain = spot.nowCount === 0 || (!rush && spot.tomorrowCount === 0)
+  const backupSet = new Set(backups)
+  const items: Array<{ row: QueueComedian; index: number; group: Group }> = []
+  rows.forEach((row, index) => {
+    if (excludedIds.has(row.artistId)) return
+    if (offeredFor.get(row.artistId) === spot.requirementId) items.push({ row, index, group: 'now' })
+    else if (backupSet.has(row.artistId)) items.push({ row, index, group: 'backup' })
   })
-  const shown = showAll ? items : items.filter((item) => item.group !== 'rest')
-  const hiddenCount = items.length - shown.length
+  items.sort((a, b) => (a.group === b.group ? a.index - b.index : a.group === 'now' ? -1 : 1))
+  const backupCount = items.filter((item) => item.group === 'backup').length
+  const shownIds = new Set(items.map((item) => item.row.artistId))
+
+  // «Add comedian»: alle som passer plassen og ikke står i lista over —
+  // lenger ned i køen, tatt ut av plassen, eller langt bak. Den som får
+  // tilbud på en annen plass nå, kan ikke legges til her.
+  const candidates: Array<QueueComedian & { removed: boolean }> = [
+    ...rows
+      .filter((row) => !shownIds.has(row.artistId) && !excludedIds.has(row.artistId) && !offeredFor.has(row.artistId))
+      .map((row) => ({ ...row, removed: false })),
+    ...addable.filter((row) => !offeredFor.has(row.artistId)),
+  ]
+  const query = search.trim().toLowerCase()
+  const matches = query ? candidates.filter((row) => row.name.toLowerCase().includes(query)) : candidates
 
   return (
     <div className="space-y-3">
-      <div>
-        <h3 className="flex items-center gap-2 text-base font-bold">
-          <RoleIcon roleName={spot.roleName} className="size-[18px] shrink-0 text-[var(--ev-accent-fill)]" />
-          <span className="truncate">#{spot.position} {spot.roleName}</span>
-        </h3>
-        <p className="mt-0.5 text-xs text-muted-foreground">
-          {[criterion, formatDuration(spot.durationMinutes), `${spot.matchCount} match`].filter(Boolean).join(' · ')}
-        </p>
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <h3 className="flex items-center gap-2 text-base font-bold">
+            <RoleIcon roleName={spot.roleName} className="size-[18px] shrink-0 text-[var(--ev-accent-fill)]" />
+            <span className="truncate">#{spot.position} {spot.roleName}</span>
+          </h3>
+          <p className="mt-0.5 text-xs text-muted-foreground">
+            {[criterion, formatDuration(spot.durationMinutes), `${spot.matchCount} match`].filter(Boolean).join(' · ')}
+          </p>
+        </div>
+        {canLock && (
+          <Button
+            type="button"
+            variant={locked ? 'secondary' : 'outline'}
+            size="sm"
+            className="shrink-0 rounded-lg"
+            onClick={onToggleLock}
+            disabled={disabled}
+            aria-pressed={locked}
+            title={locked ? 'Let the auto-booker fill this spot again' : 'The auto-booker will not fill this spot'}
+          >
+            {locked ? <Lock data-icon="inline-start" /> : <LockOpen data-icon="inline-start" />}
+            {locked ? 'Locked' : 'Lock spot'}
+          </Button>
+        )}
       </div>
 
-      {spot.note === 'paused' ? (
+      {locked ? (
+        <p className="rounded-xl bg-muted/40 px-3 py-3 text-sm text-muted-foreground">
+          This spot is locked. The auto-booker sends no offers here. Choose a comedian yourself in the line-up.
+        </p>
+      ) : spot.note === 'paused' ? (
         <p className="rounded-xl bg-muted/40 px-3 py-3 text-sm text-muted-foreground">
           A comedian was removed from this spot. No offers go out until you choose yourself or pick Auto-book new in the line-up.
         </p>
@@ -565,100 +723,102 @@ function SpotQueue({
 
       {editable && (
         <ol className="space-y-1.5" aria-label={`Queue for ${spot.roleName}`}>
-          {shown.map(({ row, index, place, group, heading, before, after }) => (
-            <React.Fragment key={row.artistId}>
-              {heading && (
-                <li aria-hidden className={cn('pt-1.5 text-[13px] text-muted-foreground', heading === 'now' && 'font-medium text-foreground')}>
-                  {groupText(heading, started)}
-                </li>
-              )}
-              <li
-                draggable={!disabled}
-                onDragStart={(event) => {
-                  setDragIndex(index)
-                  event.dataTransfer.effectAllowed = 'move'
-                }}
-                onDragOver={(event) => {
-                  if (dragIndex == null) return
-                  event.preventDefault()
-                  setDropIndex(index)
-                }}
-                onDrop={(event) => {
-                  event.preventDefault()
-                  if (dragIndex != null) onMove(dragIndex, index)
-                  setDragIndex(null)
-                  setDropIndex(null)
-                }}
-                onDragEnd={() => {
-                  setDragIndex(null)
-                  setDropIndex(null)
-                }}
-                className={cn(
-                  'flex items-center gap-2 rounded-xl border bg-background px-1.5 py-1.5 transition-colors sm:gap-2.5 sm:px-2',
-                  // Gråtonet: de spørres bare om ingen over sier ja.
-                  group !== 'now' && 'opacity-60 hover:opacity-100 focus-within:opacity-100',
-                  dragIndex === index && 'opacity-50',
-                  dropIndex === index && dragIndex !== index && 'border-[var(--ev-accent-fill)]',
+          {items.map(({ row, index, group }, place) => {
+            const heading = place === 0 || items[place - 1]?.group !== group ? group : null
+            // Opp/ned bytter med naboen i lista som vises.
+            const before = items[place - 1]?.index
+            const after = items[place + 1]?.index
+            return (
+              <React.Fragment key={row.artistId}>
+                {heading && (
+                  <li aria-hidden className={cn('pt-1.5 text-[13px] text-muted-foreground', heading === 'now' && 'font-medium text-foreground')}>
+                    {groupText(heading, started, rush, plain)}
+                  </li>
                 )}
-              >
-                <GripVertical className="hidden size-4 shrink-0 cursor-grab text-muted-foreground/60 active:cursor-grabbing sm:block" aria-hidden />
-                {/* Nummeret viker for bildet på mobil: rekkefølgen ses uansett,
-                    ansiktet er det bookeren kjenner igjen. */}
-                <span className="hidden w-5 shrink-0 text-center text-xs font-semibold tabular-nums text-muted-foreground sm:block">{place + 1}</span>
-                <Avatar comedian={row} />
-                <div className="min-w-0 flex-1">
-                  <div className="flex min-w-0 items-center gap-1.5">
-                    <span className="truncate text-sm font-medium" title={row.name}>{row.name}</span>
-                    <span className="shrink-0"><SkillLevelBadge level={row.skillLevel} compact /></span>
-                    {row.applied && (
-                      <span className="shrink-0 rounded-full bg-[var(--ev-accent-fill)]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--ev-accent-fill)]">
-                        Applied
-                      </span>
-                    )}
+                <li
+                  draggable={!disabled}
+                  onDragStart={(event) => {
+                    setDragIndex(index)
+                    event.dataTransfer.effectAllowed = 'move'
+                  }}
+                  onDragOver={(event) => {
+                    if (dragIndex == null) return
+                    event.preventDefault()
+                    setDropIndex(index)
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault()
+                    if (dragIndex != null) onMove(dragIndex, index)
+                    setDragIndex(null)
+                    setDropIndex(null)
+                  }}
+                  onDragEnd={() => {
+                    setDragIndex(null)
+                    setDropIndex(null)
+                  }}
+                  className={cn(
+                    'flex items-center gap-2 rounded-xl border bg-background px-1.5 py-1.5 transition-colors sm:gap-2.5 sm:px-2',
+                    // Gråtonet: de spørres bare om ingen over sier ja.
+                    group === 'backup' && !plain && 'opacity-60 hover:opacity-100 focus-within:opacity-100',
+                    dragIndex === index && 'opacity-50',
+                    dropIndex === index && dragIndex !== index && 'border-[var(--ev-accent-fill)]',
+                  )}
+                >
+                  <GripVertical className="hidden size-4 shrink-0 cursor-grab text-muted-foreground/60 active:cursor-grabbing sm:block" aria-hidden />
+                  {/* Nummeret viker for bildet på mobil: rekkefølgen ses uansett,
+                      ansiktet er det bookeren kjenner igjen. */}
+                  <span className="hidden w-5 shrink-0 text-center text-xs font-semibold tabular-nums text-muted-foreground sm:block">{place + 1}</span>
+                  <Avatar comedian={row} />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate text-sm font-medium" title={row.name}>{row.name}</span>
+                      <span className="shrink-0"><SkillLevelBadge level={row.skillLevel} compact /></span>
+                      {row.applied && (
+                        <span className="shrink-0 rounded-full bg-[var(--ev-accent-fill)]/10 px-1.5 py-0.5 text-[10px] font-semibold text-[var(--ev-accent-fill)]">
+                          Applied
+                        </span>
+                      )}
+                    </div>
+                    {/* Brytes på mobil i stedet for å kuttes: det er grunnen til
+                        at raden står der, og den må kunne leses. */}
+                    <p className="text-[11px] leading-snug text-muted-foreground sm:truncate">
+                      {lastHereText(row.lastClubBookingDate, today)}
+                    </p>
                   </div>
-                  {/* Brytes på mobil i stedet for å kuttes: det er grunnen til
-                      at raden står der, og den må kunne leses. */}
-                  <p className="text-[11px] leading-snug text-muted-foreground sm:truncate">
-                    {lastHereText(row.lastClubBookingDate, today)}
-                  </p>
-                </div>
-                <div className="flex shrink-0 items-center">
-                  <IconButton label={`Move ${row.name} up`} onClick={() => before != null && onMove(index, before)} disabled={disabled || before == null}>
-                    <ChevronUp className="size-4" />
-                  </IconButton>
-                  <IconButton label={`Move ${row.name} down`} onClick={() => after != null && onMove(index, after)} disabled={disabled || after == null}>
-                    <ChevronDown className="size-4" />
-                  </IconButton>
-                  <IconButton label={`Remove ${row.name} from the queue`} onClick={() => onRemove(index)} disabled={disabled}>
-                    <X className="size-4" />
-                  </IconButton>
-                </div>
-              </li>
-            </React.Fragment>
-          ))}
-          {hiddenCount > 0 && (
-            <li>
-              <button
-                type="button"
-                onClick={() => setShowAll(true)}
-                className="w-full rounded-xl px-3 py-2 text-left text-xs font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-              >
-                Show the rest of the queue ({hiddenCount})
-              </button>
+                  <div className="flex shrink-0 items-center">
+                    <IconButton label={`Move ${row.name} up`} onClick={() => before != null && onMove(index, before)} disabled={disabled || before == null}>
+                      <ChevronUp className="size-4" />
+                    </IconButton>
+                    <IconButton label={`Move ${row.name} down`} onClick={() => after != null && onMove(index, after)} disabled={disabled || after == null}>
+                      <ChevronDown className="size-4" />
+                    </IconButton>
+                    <IconButton label={`Remove ${row.name} from this spot`} onClick={() => onRemove(row.artistId)} disabled={disabled}>
+                      <X className="size-4" />
+                    </IconButton>
+                    {/* Skilt fra de andre med vilje: denne tar komikeren av
+                        hele showet, ikke bare av plassen. */}
+                    <span aria-hidden className="mx-0.5 h-5 w-px bg-border sm:mx-1" />
+                    <IconButton
+                      label={`Remove ${row.name} from the show`}
+                      tone="danger"
+                      onClick={() => onRemoveFromShow(row)}
+                      disabled={disabled}
+                    >
+                      <UserX className="size-4" />
+                    </IconButton>
+                  </div>
+                </li>
+              </React.Fragment>
+            )
+          })}
+          {items.length > 0 && backupCount < BACKUP_LIST_SIZE && (
+            <li className="px-1 pt-1 text-xs text-muted-foreground">
+              {backupCount === 0
+                ? 'No more comedians match the criteria for this spot.'
+                : `Only ${backupCount} more comedian${backupCount === 1 ? '' : 's'} match${backupCount === 1 ? 'es' : ''} the criteria for this spot.`}
             </li>
           )}
-          {showAll && hiddenCount === 0 && items.some((item) => item.group === 'rest') && (
-            <li>
-              <button
-                type="button"
-                onClick={() => setShowAll(false)}
-                className="w-full rounded-xl px-3 py-2 text-left text-xs font-medium text-muted-foreground hover:bg-muted/50 hover:text-foreground"
-              >
-                Show less
-              </button>
-            </li>
-          )}
-          {here.length === 0 && (
+          {items.length === 0 && (
             <li className="rounded-xl bg-muted/40 px-3 py-3 text-sm text-muted-foreground">
               No one on your list can take this spot that evening.
             </li>
@@ -666,35 +826,97 @@ function SpotQueue({
         </ol>
       )}
 
-      {editable && addable.length > 0 && (
+      {editable && candidates.length > 0 && (
         <div>
-          <Button type="button" variant="ghost" size="sm" onClick={() => setAdding((value) => !value)} disabled={disabled}>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              setAdding((value) => !value)
+              setSearch('')
+            }}
+            disabled={disabled}
+          >
             <Plus data-icon="inline-start" />
             Add comedian
           </Button>
           {adding && (
-            <ul className="mt-1.5 max-h-56 space-y-1 overflow-y-auto rounded-xl border p-1.5">
-              {addable.map((row) => (
-                <li key={row.artistId}>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      onAdd(row.artistId)
-                      setAdding(false)
-                    }}
-                    className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-muted"
-                  >
-                    <Avatar comedian={row} />
-                    <span className="min-w-0 flex-1 truncate text-sm">{row.name}</span>
-                    {row.removed && <span className="shrink-0 text-[11px] text-muted-foreground">Removed</span>}
-                    <SkillLevelBadge level={row.skillLevel} compact />
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <div className="mt-1.5 rounded-xl border p-1.5">
+              <div className="relative">
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+                <Input
+                  autoFocus
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Search by name"
+                  aria-label="Search comedians by name"
+                  className="h-9 pl-8"
+                />
+              </div>
+              <ul className="mt-1.5 max-h-56 space-y-1 overflow-y-auto">
+                {matches.map((row) => (
+                  <li key={row.artistId}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onAdd(row.artistId)
+                        setAdding(false)
+                        setSearch('')
+                      }}
+                      className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-muted"
+                    >
+                      <Avatar comedian={row} />
+                      <span className="min-w-0 flex-1 truncate text-sm">{row.name}</span>
+                      {row.removed && <span className="shrink-0 text-[11px] text-muted-foreground">Removed from spot</span>}
+                      <SkillLevelBadge level={row.skillLevel} compact />
+                    </button>
+                  </li>
+                ))}
+                {matches.length === 0 && (
+                  <li className="px-2 py-2 text-xs text-muted-foreground">No one with that name matches this spot.</li>
+                )}
+              </ul>
+            </div>
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * Linja nederst med dem som er tatt av showet. Ett klikk tar dem inn igjen.
+ * Lagres først når bookeren trykker Start booking eller Save order.
+ */
+function RemovedFromShow({ rows, disabled, onRestore }: { rows: QueueComedian[]; disabled: boolean; onRestore: (artistId: string) => void }) {
+  return (
+    <div className="flex items-center gap-2 border-t bg-red-50/60 px-4 py-2 text-xs text-red-800 sm:px-5 dark:bg-red-950/20 dark:text-red-300">
+      <UserX className="size-3.5 shrink-0" aria-hidden />
+      <span className="min-w-0 flex-1 truncate">
+        Removed from this show: {rows.map((row) => row.name).join(', ')}
+      </span>
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button type="button" variant="ghost" size="sm" className="h-7 shrink-0 text-red-800 hover:bg-red-100 dark:text-red-300" disabled={disabled}>
+            Undo…
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent align="end" className="w-72 p-1.5">
+          <ul className="space-y-1">
+            {rows.map((row) => (
+              <li key={row.artistId} className="flex items-center gap-2.5 rounded-lg px-2 py-1.5">
+                <Avatar comedian={row} />
+                <span className="min-w-0 flex-1 truncate text-sm">{row.name}</span>
+                <Button type="button" variant="outline" size="sm" className="h-7" onClick={() => onRestore(row.artistId)}>
+                  <Undo2 data-icon="inline-start" />
+                  Restore
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </PopoverContent>
+      </Popover>
     </div>
   )
 }
@@ -709,7 +931,19 @@ function Avatar({ comedian }: { comedian: Pick<QueueComedian, 'name' | 'initials
   )
 }
 
-function IconButton({ label, onClick, disabled, children }: { label: string; onClick: () => void; disabled?: boolean; children: React.ReactNode }) {
+function IconButton({
+  label,
+  onClick,
+  disabled,
+  tone = 'default',
+  children,
+}: {
+  label: string
+  onClick: () => void
+  disabled?: boolean
+  tone?: 'default' | 'danger'
+  children: React.ReactNode
+}) {
   return (
     <button
       type="button"
@@ -717,7 +951,12 @@ function IconButton({ label, onClick, disabled, children }: { label: string; onC
       disabled={disabled}
       aria-label={label}
       title={label}
-      className="flex size-7 items-center justify-center rounded-lg text-muted-foreground sm:size-8 transition-colors hover:bg-muted hover:text-foreground disabled:opacity-30 disabled:hover:bg-transparent"
+      className={cn(
+        'flex size-7 items-center justify-center rounded-lg transition-colors sm:size-8 disabled:opacity-30 disabled:hover:bg-transparent',
+        tone === 'danger'
+          ? 'text-red-600 hover:bg-red-50 hover:text-red-700 dark:text-red-400 dark:hover:bg-red-950/40'
+          : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+      )}
     >
       {children}
     </button>
@@ -754,26 +993,7 @@ export function StartBookingCard({
   /** Plassene som startes. Utelatt = alle (utkast). */
   spotIds?: string[]
 }) {
-  const router = useRouter()
   const [open, setOpen] = React.useState(false)
-  const [isStarting, startStarting] = React.useTransition()
-
-  function startWithoutQueue() {
-    const fd = new FormData()
-    fd.set('show_id', showId)
-    if (spotIds?.length) fd.set('spot_ids', spotIds.join(','))
-    startStarting(async () => {
-      try {
-        await startBookingAction(fd)
-        router.refresh()
-        toast.success(remaining
-          ? 'Auto-booking started on the remaining spots.'
-          : 'Booking started! Offers go out to matching artists.')
-      } catch (err: unknown) {
-        toast.error((err as Error)?.message ?? 'Could not start booking')
-      }
-    })
-  }
 
   return (
     <LineupCallout
@@ -798,16 +1018,12 @@ export function StartBookingCard({
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-2 pt-2.5">
-        <Button type="button" className="rounded-xl px-5" onClick={() => setOpen(true)} disabled={isStarting}>
+        {/* «Start booking without a suggestion» er borte (Tom, ClickUp
+            «Line Up fane»): forslaget er veien inn, så bookeren alltid ser
+            hvem som får tilbud. */}
+        <Button type="button" className="rounded-xl px-5" onClick={() => setOpen(true)}>
           <Sparkles data-icon="inline-start" />
           Suggest line-up now
-        </Button>
-        <Button type="button" variant="outline" className="rounded-xl" onClick={startWithoutQueue} disabled={isStarting || !canStartBooking}>
-          {isStarting
-            ? 'Starting…'
-            : remaining
-              ? 'Auto-book without a suggestion →'
-              : 'Start booking without a suggestion →'}
         </Button>
       </div>
       <LineupQueueDialog

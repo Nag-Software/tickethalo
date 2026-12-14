@@ -33,6 +33,11 @@ export type BookingSettings = {
   reminder_hours: number
   /** Plattformens standard. Klubben kan overstyre den på Min klubb. */
   lineup_deadline_days: number
+  /**
+   * Ubesvarte tilbud fra motoren én komiker kan ha i samme klubb samtidig,
+   * på tvers av show. 0 = av. Databasen håndhever det samme (migrasjon 108).
+   */
+  max_open_offers_per_comedian: number
 }
 
 export const DEFAULT_BOOKING_SETTINGS: BookingSettings = {
@@ -47,6 +52,7 @@ export const DEFAULT_BOOKING_SETTINGS: BookingSettings = {
   rush_days: 5,
   reminder_hours: 48,
   lineup_deadline_days: 14,
+  max_open_offers_per_comedian: 2,
 }
 
 export type BookingSettingKey = keyof BookingSettings
@@ -118,10 +124,17 @@ export const BOOKING_SETTING_FIELDS: BookingSettingField[] = [
     min: 1, max: 168, step: 1, decimals: false,
   },
   {
+    key: 'max_open_offers_per_comedian',
+    label: 'Open offers per comedian at one club',
+    unit: 'offers',
+    help: 'How many unanswered offers the engine lets one comedian hold at the same club, across all its shows. Stops the same names from getting every show that starts the same day. 0 turns it off.',
+    min: 0, max: 20, step: 1, decimals: false,
+  },
+  {
     key: 'rotation_penalty',
     label: 'Penalty per show at the same club',
     unit: 'points',
-    help: '10 points is one score point. Spreads the bookings so audiences see more faces.',
+    help: '10 points is one score point, per booked show and per unanswered offer at the club. Spreads the bookings so audiences see more faces.',
     min: 0, max: 100, step: 1, decimals: false,
   },
   {

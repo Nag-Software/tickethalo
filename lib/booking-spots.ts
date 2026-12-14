@@ -30,6 +30,8 @@ export type BookingSpot = {
   offerId: string | null
   feeLabel: string
   fee: BookingSpotFee
+  /** Minutter på scenen. Null = ikke satt. */
+  durationMinutes: number | null
   state: 'booked' | 'pending' | 'open'
   /**
    * En ledig plass motoren ikke fyller, fordi bookeren nettopp tok en komiker
@@ -51,6 +53,8 @@ type RequirementInput = RequirementFeeInput & {
   quantity: number
   /** Bare kortet som kan endres, trenger den. Uten = ikke pauset. */
   rebook_paused_at?: string | null
+  /** Minutter på scenen. Uten = ikke satt. */
+  duration_minutes?: number | null
 }
 
 type SpotInput = {
@@ -143,6 +147,7 @@ export function buildBookingSpots({
         offerId: pendingOffer?.id ?? null,
         feeLabel,
         fee,
+        durationMinutes: requirement.duration_minutes ?? null,
         state: bookedSpot ? 'booked' : pendingOffer ? 'pending' : 'open',
         paused: !bookedSpot && !pendingOffer && Boolean(requirement.rebook_paused_at),
       } satisfies BookingSpot

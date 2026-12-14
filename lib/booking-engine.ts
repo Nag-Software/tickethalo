@@ -18,7 +18,7 @@ import { loadBookingSettings } from '@/lib/booking-settings-store'
 import { DEFAULT_SKILL_LEVEL, effectiveSkillLevel, type SkillLevel } from '@/lib/artist-score'
 import type { ArtistGender, EnergyLevel, RequirementCompensationType } from '@/types/database'
 import { EMPTY_REVIEW, clubArtistReviews, type ClubArtistReview } from '@/lib/club-artist-profile'
-import { canHoldOffer, poolExclusion, toCandidate, type PoolComedian } from '@/lib/booking-pool'
+import { atOpenOfferCap, canHoldOffer, poolExclusion, toCandidate, type PoolComedian } from '@/lib/booking-pool'
 import { normalizeArtistRoleList } from '@/lib/artist-roles'
 import { appUrl } from '@/lib/app-url'
 import { showVenue } from '@/lib/show-venue'
@@ -165,6 +165,49 @@ export type EngineShow = {
   /** Søkerne er med i forslaget og står først. Se migrasjon 101. */
 }
 
+/**
+ * Ubesvarte tilbud per komiker på klubbens andre kommende show.
+ *
+ * Feiler oppslaget, teller motoren ingen — databasen håndhever taket uansett
+ * (migrasjon 108), så verste fall er at rotasjonen ser litt mindre.
+ */
+async function openClubOffersByArtist(admin: Db, show: EngineShow): Promise<Map<string, number>> {
+  const counts = new Map<string, number>()
+  if (!show.club_id) return counts
+
+  const today = new Date().toISOString().slice(0, 10)
+  const { data: shows, error: showError } = await admin
+    .from('shows')
+    .select('id')
+    .eq('club_id', show.club_id)
+    .is('deleted_at', null)
+    .gte('date', today)
+  if (showError) {
+    console.error(`[Booking] Could not load the club's shows for open offers: ${showError.message}`)
+    return counts
+  }
+
+  const showIds = (shows ?? []).map((row) => row.id).filter((id) => id !== show.id)
+  if (showIds.length === 0) return counts
+
+  const nowIso = new Date().toISOString()
+  const { data: offers, error } = await admin
+    .from('booking_offers')
+    .select('artist_id, expires_at')
+    .eq('status', 'sent')
+    .in('show_id', showIds)
+  if (error) {
+    console.error(`[Booking] Could not load open offers for show ${show.id}: ${error.message}`)
+    return counts
+  }
+
+  for (const offer of offers ?? []) {
+    if (offer.expires_at && offer.expires_at <= nowIso) continue
+    counts.set(offer.artist_id, (counts.get(offer.artist_id) ?? 0) + 1)
+  }
+  return counts
+}
+
 /** Søknadene bookeren fortsatt kan ta stilling til — samme som `OPEN_SUBMISSION_STATUSES`. */
 const OPEN_APPLICATION_STATUSES = ['pending', 'shortlisted'] as const
 
@@ -257,6 +300,7 @@ export async function loadComedianPool(
     { data: unavailableRows, error: unavailableError },
     { data: sameDayShows, error: sameDayError },
     { data: clubShows, error: clubShowError },
+    openOffers,
   ] = await Promise.all([
     admin.from('artists')
       .select('id, email, full_name, stage_name, profile_image_url, gender, category, status')
@@ -280,6 +324,7 @@ export async function loadComedianPool(
         .gte('date', historyStart)
         .lte('date', windowEnd)
       : Promise.resolve({ data: [] as Array<{ id: string; date: string }>, error: null }),
+    openClubOffersByArtist(admin, show),
   ])
 
   const loadError = artistError ?? unavailableError ?? sameDayError ?? clubShowError
@@ -351,6 +396,7 @@ export async function loadComedianPool(
       unavailable: unavailableIds.has(artist.id),
       sameDayBookings: sameDayByArtist.get(artist.id) ?? [],
       clubBookings: clubByArtist.get(artist.id) ?? [],
+      openClubOffers: openOffers.get(artist.id) ?? 0,
     }
   })
 }
@@ -370,7 +416,11 @@ async function loadCandidates(
   const comedians = (await loadComedianPool(admin, show, settings)) ?? []
   const toCandidates = (list: PoolComedian[]) => list.map((comedian) => toCandidate(comedian, show, settings))
   return {
-    pool: toCandidates(comedians.filter((comedian) => poolExclusion(comedian) === null)),
+    // Den som har nådd taket på åpne tilbud i klubben, får ingen nye nå.
+    // Hen kommer tilbake så snart hen svarer på et av dem.
+    pool: toCandidates(comedians.filter((comedian) =>
+      poolExclusion(comedian) === null && !atOpenOfferCap(comedian, settings),
+    )),
     holders: toCandidates(comedians.filter(canHoldOffer)),
   }
 }
@@ -386,11 +436,16 @@ export type EngineRequirement = {
   submissions_open: boolean | null
   auto_started_at: string | null
   rebook_paused_at: string | null
+  /** Låst av bookeren. Se migrasjon 108. */
+  locked: boolean
   duration_minutes: number | null
   compensation_type: RequirementCompensationType | null
   compensation_amount: number | null
   compensation_percent: number | null
 }
+
+/** Hvor lenge motoren venter etter Start booking før tilbudene går ut. */
+export const OFFER_HOLD_MINUTES = 10
 
 // ─── Planen ──────────────────────────────────────────────────────────────
 
@@ -410,6 +465,13 @@ export type PlanSkipReason = 'not_running' | 'no_spots' | 'show_day' | 'no_candi
 type ShowPlan = {
   show: OfferShow & { id: string; title: string; date: string; status: string; club_id: string | null }
   requirements: EngineRequirement[]
+  /**
+   * Motoren venter med nye tilbud (`shows.offers_hold_until`). Gjelder bare
+   * `run`: forslaget viser det som går ut når ventetiden er over.
+   */
+  held: boolean
+  /** Komikerne bookeren har tatt av showet (`show_artist_booking_exclusions`). */
+  excludedArtistIds: ReadonlySet<string>
   pool: Candidate[]
   entries: WaveEntry<EngineRequirement>[]
   /** Komikere som allerede har tilbud, plass eller er tatt av showet. */
@@ -449,7 +511,9 @@ async function loadShowPlan(
 ): Promise<{ ok: true; plan: ShowPlan } | { ok: false; reason: PlanSkipReason }> {
   const { data: show, error: showError } = await admin
     .from('shows')
-    .select('id, title, date, start_time, venue_name, venue_address, currency, status, club_id, gig_types')
+    // `*`, ikke en navneliste: står `offers_hold_until` i lista før migrasjon
+    // 108 er kjørt, feiler hele spørringen med «Show not found».
+    .select('*')
     .eq('id', showId)
     .single()
 
@@ -480,6 +544,7 @@ async function loadShowPlan(
   const requirements = (requirementRows as unknown as EngineRequirement[]).map((req) => ({
     ...req,
     min_skill: req.min_skill ?? null,
+    locked: req.locked ?? false,
     // Start booking er dag 1 for hver plass som ikke tar imot søknader —
     // samme regel som `startAutoBooking`. Bare for plassene starten gjelder:
     // alle på et utkast, de valgte på kortet for resten av plassene, og
@@ -624,13 +689,22 @@ async function loadShowPlan(
     queues.set(row.show_requirement_id, queue)
   }
 
-  const entries = waveEntries({ requirements, pool, involved, filled, pendingAuto, pendingManual, now, settings, rush, queues })
+  // Forslaget regner også på låste plasser, så bookeren kan låse dem opp i
+  // dialogen og se køen. Motoren hopper over dem (`waveEntries`).
+  const waveRequirements = mode === 'preview'
+    ? requirements.map((req) => ({ ...req, locked: false }))
+    : requirements
+  const entries = waveEntries({ requirements: waveRequirements, pool, involved, filled, pendingAuto, pendingManual, now, settings, rush, queues })
+    .map((entry) => ({ ...entry, req: requirementById.get(entry.requirementId) ?? entry.req }))
+  const held = mode === 'run' && Boolean(show.offers_hold_until && show.offers_hold_until > now.toISOString())
 
   return {
     ok: true,
     plan: {
       show,
       requirements,
+      held,
+      excludedArtistIds,
       pool,
       entries,
       involved,
@@ -690,6 +764,10 @@ export async function runBookingWave(showId: string) {
       .update({ status: 'cancelled', responded_at: new Date().toISOString() })
       .in('id', plan.invalidPendingOfferIds)
   }
+
+  // Ti minutter etter Start booking: ingenting nytt går ut ennå. Bookeren
+  // kan rydde i lineupen uten at komikerne merker det. Se migrasjon 108.
+  if (plan.held) return { offersCreated, candidatesMatched }
 
   const assignments = planOfferWave({
     entries: plan.entries,
@@ -803,6 +881,11 @@ export type LineupQueueSpot = {
    */
   /** `not_started`: automatikken er ikke startet på plassen (se `unstartedSpots`). */
   note: 'paused' | 'filled' | 'not_started' | null
+  /**
+   * Bookeren har låst plassen. Køen regnes likevel (`nowCount` som om den var
+   * åpen), så dialogen kan låse den opp og vise hvem som får tilbud.
+   */
+  locked: boolean
   slotsNeeded: number
   /** Tilbud som går ut nå (bølge 1, eller neste påfyll om showet er i gang). */
   nowCount: number
@@ -823,6 +906,12 @@ export type LineupQueue =
     /** Nær lineup-fristen: alle tilbudene går ut på en gang. */
     rush: boolean
     spots: LineupQueueSpot[]
+    /**
+     * Tatt av showet («Remove from show», eller fjernet fra lineupen før).
+     * Står i køene under (`queue`, `addable`) som alle andre; dialogen
+     * skjuler dem, så bookeren kan angre uten en ny runde til serveren.
+     */
+    excluded: QueueComedian[]
   }
   | { ok: false; reason: PlanSkipReason }
 
@@ -871,7 +960,7 @@ export async function getLineupQueue(
 
   // De som alt er spurt, men har falt ut av listen (tatt av klubben, flagget),
   // står fortsatt med tilbudet sitt. Navnet hentes for dem.
-  const askedIds = [...new Set(plan.offers.map((offer) => offer.artist_id))]
+  const askedIds = [...new Set([...plan.offers.map((offer) => offer.artist_id), ...plan.excludedArtistIds])]
   const missing = askedIds.filter((id) => !candidateById.has(id))
   const { data: missingRows } = missing.length > 0
     ? await admin.from('artists').select('id, full_name, stage_name, profile_image_url').in('id', missing)
@@ -888,11 +977,20 @@ export async function getLineupQueue(
 
   const tomorrow = new Date(plan.now.getTime() + DAY_MS)
 
+  // De som er tatt av showet, regnes med i køene her. Dialogen skjuler dem,
+  // og kan vise dem igjen om bookeren angrer. De som har et tilbud eller en
+  // plass på showet, er fortsatt ute.
+  const involvedForQueue = new Set([...plan.involved].filter((id) =>
+    !plan.excludedArtistIds.has(id)
+    || plan.offers.some((offer) => offer.artist_id === id && ['sent', 'accepted'].includes(offer.status))
+    || [...plan.bookedByRequirement.values()].some((ids) => ids.includes(id)),
+  ))
+
   const spots = plan.requirements.map((req, index): LineupQueueSpot => {
     const queue = plan.queues.get(req.id)
     const entry = plan.entries.find((row) => row.requirementId === req.id)
 
-    const eligible = plan.pool.filter((candidate) => isEligibleForSpot(candidate, req, plan.involved))
+    const eligible = plan.pool.filter((candidate) => isEligibleForSpot(candidate, req, involvedForQueue))
     const ordered = spotOrder(eligible, queue, plan.settings)
     const removed = eligible.filter((candidate) => queue?.removed.has(candidate.id))
 
@@ -928,6 +1026,7 @@ export async function getLineupQueue(
       minSkillLevel: req.min_skill && req.min_skill > 1 ? req.min_skill : null,
       durationMinutes: req.duration_minutes ?? null,
       matchCount: plan.pool.filter((candidate) => isEligibleForSpot(candidate, req, new Set())).length,
+      locked: req.locked,
       // Åpen for søknader er ingen grunn lenger (migrasjon 102): plassen
       // fylles som de andre, med søkerne først.
       note: req.rebook_paused_at
@@ -960,6 +1059,9 @@ export async function getLineupQueue(
     },
     rush: plan.rush,
     spots,
+    excluded: [...plan.excludedArtistIds]
+      .filter((id) => !plan.offers.some((offer) => offer.artist_id === id && ['sent', 'accepted'].includes(offer.status)))
+      .map(askedComedian),
   }
 }
 
@@ -1006,4 +1108,128 @@ export async function saveLineupQueues(showId: string, clubId: string | null, in
   if (rows.length === 0) return
   const { error } = await admin.from('show_requirement_queue').upsert(rows, { onConflict: 'show_requirement_id,artist_id' })
   if (error) throw new Error(error.message)
+}
+
+/** Valgene i dialogen som ikke er rekkefølge: hvem som er tatt av showet, og hvilke plasser som er låst. */
+export type LineupQueueChoices = {
+  /** Tatt av hele showet («Remove from show»). */
+  excluded: string[]
+  /** Tatt inn igjen etter at de var tatt av showet. */
+  restored: string[]
+  /** Plassen → låst eller ikke. Bare plassene bookeren endret. */
+  locks: Record<string, boolean>
+}
+
+/**
+ * Lagrer «Remove from show» og låsene fra dialogen.
+ *
+ * Den som tas av showet, havner i `show_artist_booking_exclusions` — samme
+ * tabell som når bookeren fjerner noen fra lineupen. Motoren spør hen aldri
+ * om dette showet, uansett plass. Den som tas inn igjen, slettes derfra.
+ */
+export async function saveLineupQueueChoices(showId: string, clubId: string | null, choices: LineupQueueChoices) {
+  const admin = createAdminClient()
+  const [{ data: requirementRows, error: reqError }, { data: rosterRows, error: rosterError }] = await Promise.all([
+    admin.from('show_requirements').select('id').eq('show_id', showId),
+    clubId
+      ? admin.from('club_artists').select('artist_id').eq('club_id', clubId)
+      : Promise.resolve({ data: [] as Array<{ artist_id: string }>, error: null }),
+  ])
+  if (reqError ?? rosterError) throw new Error((reqError ?? rosterError)!.message)
+
+  const spotIds = new Set((requirementRows ?? []).map((row) => row.id))
+  const applicants = await openApplicantIds(admin, showId)
+  const known = new Set([...(rosterRows ?? []).map((row) => row.artist_id), ...applicants])
+
+  const excluded = [...new Set(choices.excluded)].filter((id) => known.has(id))
+  if (excluded.length > 0) {
+    const { error } = await admin
+      .from('show_artist_booking_exclusions')
+      .upsert(
+        excluded.map((artistId) => ({ show_id: showId, artist_id: artistId, reason: 'removed_from_show_in_queue' })),
+        { onConflict: 'show_id,artist_id' },
+      )
+    if (error) throw new Error(error.message)
+  }
+
+  // Den som tas inn igjen, kan ha falt ut av klubbens liste siden. Slettingen
+  // gjelder bare dette showet, så den trenger ingen sjekk mot lista.
+  const restored = [...new Set(choices.restored)].filter((id) => !excluded.includes(id))
+  if (restored.length > 0) {
+    const { error } = await admin
+      .from('show_artist_booking_exclusions')
+      .delete()
+      .eq('show_id', showId)
+      .in('artist_id', restored)
+    if (error) throw new Error(error.message)
+  }
+
+  for (const [requirementId, locked] of Object.entries(choices.locks)) {
+    if (!spotIds.has(requirementId)) continue
+    await setRequirementLocked(admin, showId, requirementId, locked)
+  }
+}
+
+/**
+ * Låser eller låser opp en plass.
+ *
+ * Låses en plass opp på et show i gang, begynner bølgen forfra der: ellers
+ * ville en plass som sto låst i ti dager, sendt hele taket på én gang.
+ * En plass automatikken aldri er startet på, får ikke noe stempel av dette.
+ */
+export async function setRequirementLocked(admin: Db, showId: string, requirementId: string, locked: boolean) {
+  const { data: current, error: readError } = await admin
+    .from('show_requirements')
+    .select('locked, auto_started_at')
+    .eq('id', requirementId)
+    .eq('show_id', showId)
+    .maybeSingle()
+  if (readError) throw new Error(readError.message)
+  if (!current || Boolean(current.locked) === locked) return
+
+  const update: { locked: boolean; auto_started_at?: string } = { locked }
+  if (!locked && current.auto_started_at) update.auto_started_at = new Date().toISOString()
+
+  const { error } = await admin.from('show_requirements').update(update).eq('id', requirementId).eq('show_id', showId)
+  if (error) throw new Error(error.message)
+}
+
+/**
+ * Setter ventetiden før motoren sender nye tilbud på showet.
+ * Se `OFFER_HOLD_MINUTES` og migrasjon 108.
+ */
+export async function holdOffers(showId: string, minutes = OFFER_HOLD_MINUTES) {
+  const until = new Date(Date.now() + minutes * 60 * 1000).toISOString()
+  const { error } = await createAdminClient().from('shows').update({ offers_hold_until: until }).eq('id', showId)
+  if (error) console.error(`[Booking] Could not hold offers on show ${showId}: ${error.message}`)
+}
+
+/**
+ * Showene der ventetiden er ute. Ventetiden nulles før motoren kjører, så to
+ * kjøringer som overlapper, ikke begge tar showet.
+ */
+export async function releaseHeldShows(): Promise<string[]> {
+  const admin = createAdminClient()
+  const nowIso = new Date().toISOString()
+  const { data, error } = await admin
+    .from('shows')
+    .select('id, offers_hold_until')
+    .not('offers_hold_until', 'is', null)
+    .lte('offers_hold_until', nowIso)
+  if (error) {
+    console.error(`[Booking] Could not load held shows: ${error.message}`)
+    return []
+  }
+
+  const released: string[] = []
+  for (const row of data ?? []) {
+    const { data: claimed } = await admin
+      .from('shows')
+      .update({ offers_hold_until: null })
+      .eq('id', row.id)
+      .eq('offers_hold_until', row.offers_hold_until as string)
+      .select('id')
+    if ((claimed ?? []).length > 0) released.push(row.id)
+  }
+  return released
 }

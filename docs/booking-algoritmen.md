@@ -125,6 +125,25 @@ Bookeren kan alltid gå foran systemet:
 
 Sender bookeren et tilbud selv, holder det plassen: systemet sender ikke tilbud til andre på det setet mens svaret venter, og trekker ikke tilbudet fordi komikeren ikke passer kravene. Valget til bookeren vinner. Sier komikeren nei, tar systemet plassen tilbake.
 
+## 7b. Låste plasser, ventetid og tak på tilbud
+
+- **Lock spot.** En låst plass fyller motoren aldri. Bookeren velger selv med
+  «Choose comedian» på Line up. Låses plassen opp, starter dag 1 på nytt.
+- **Ti minutter før noe går ut.** Etter Start booking eller lagret kø venter
+  motoren ti minutter (`shows.offers_hold_until`), så bookeren rekker å rette
+  opp. Bookeren ser ikke ventetiden. `/api/cron/booking-release` (GitHub
+  Actions hvert femte minutt) sender tilbudene når tiden er ute.
+- **Tak på åpne tilbud.** En komiker har høyst
+  `max_open_offers_per_comedian` (standard 2) ubesvarte auto-tilbud på
+  klubbens show samtidig. Motoren hopper over dem som har nådd taket, og en
+  trigger i databasen stopper resten (migrasjon 108). Hvert åpent tilbud
+  teller også i rotasjonsstraffen, så flere show som starter samtidig, ikke
+  spør de samme.
+- **Remove from show.** Tar komikeren av alle plassene på showet
+  (`show_artist_booking_exclusions`). «Remove from this spot» tar bare av
+  den ene plassen.
+- **Reserver.** Høyst fem per plass, og samme navn står bare på én plass.
+
 ## 8. Når systemet står fast
 
 Noen ganger går det ikke. Klubben har ingen kvinnelig headliner med høy energi, eller alle som passer har sagt nei. Systemet gjetter ikke, og det senker ikke kravene i det stille. Det sier fra.

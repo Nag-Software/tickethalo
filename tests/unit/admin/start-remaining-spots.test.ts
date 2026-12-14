@@ -49,7 +49,14 @@ vi.mock('@/lib/lineup-notices', () => ({
   sendShowCancellationNotices: vi.fn(),
 }))
 vi.mock('@/lib/lineup-messages', () => ({ noteLineupChange: vi.fn() }))
-vi.mock('@/lib/booking-engine', () => ({ getLineupQueue: vi.fn(), runBookingWave: vi.fn(), saveLineupQueues: vi.fn() }))
+vi.mock('@/lib/booking-engine', () => ({
+  getLineupQueue: vi.fn(),
+  runBookingWave: vi.fn(),
+  saveLineupQueues: vi.fn(),
+  saveLineupQueueChoices: vi.fn(async () => {}),
+  setRequirementLocked: vi.fn(async () => {}),
+  holdOffers: vi.fn(async () => {}),
+}))
 vi.mock('@/lib/actions/shows', () => ({ createShow: vi.fn() }))
 vi.mock('@/lib/show-publish', () => ({ publishShow: vi.fn() }))
 vi.mock('@/lib/refunds', () => ({ refundShow: vi.fn() }))
