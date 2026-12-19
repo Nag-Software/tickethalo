@@ -12,7 +12,8 @@ import {
   setShowApplicationsOpenAction,
 } from '@/lib/actions/submissions'
 import { sendOfferToArtistAction, setRequirementLockedAction } from '../actions'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog'
 import { ArtistPicker, type LineupArtist } from '@/components/admin/artist-picker'
 import type { SubmissionsAudience } from '@/types/database'
 
@@ -148,42 +149,71 @@ export function ChooseComedianButton({
   const [open, setOpen] = React.useState(false)
   const [isPending, startTransition] = React.useTransition()
 
-  function pick(artist: LineupArtist) {
-    if (!window.confirm(`Send a request to ${artist.stage_name ?? artist.full_name} for the ${roleName} spot now? The show will stay in Planning.`)) return
-    setOpen(false)
+  const [selected, setSelected] = React.useState<LineupArtist | null>(null)
+  const [errorMessage, setErrorMessage] = React.useState('')
+
+  function changeOpen(next: boolean) {
+    if (isPending) return
+    setOpen(next)
+    setSelected(null)
+    setErrorMessage('')
+  }
+
+  function sendRequest() {
+    if (!selected || disabled || isPending) return
+    setErrorMessage('')
     const fd = new FormData()
     fd.set('show_id', showId)
-    fd.set('artist_id', artist.id)
+    fd.set('artist_id', selected.id)
     fd.set('show_requirement_id', requirementId)
     startTransition(async () => {
       try {
         await sendOfferToArtistAction(fd)
-        toast.success(`Request sent to ${artist.stage_name ?? artist.full_name}.`)
+        setOpen(false)
+        toast.success(`Request sent to ${selected.stage_name ?? selected.full_name}.`)
         router.refresh()
       } catch (error) {
-        toast.error(error instanceof Error ? error.message : 'Could not send the request')
+        setErrorMessage(error instanceof Error ? error.message : 'Could not send the request')
       }
     })
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          disabled={disabled || isPending}
+    <Dialog open={open} onOpenChange={changeOpen}>
+      <DialogTrigger asChild>
+        <Button type="button" variant="outline" disabled={disabled || isPending}
           aria-label={`Choose a comedian for the ${roleName} spot`}
-          title="Choose a comedian and confirm before sending"
-          className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border bg-background px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
-        >
-          <Send className="size-4" />
-          <span className="hidden sm:inline">{isPending ? 'Sending…' : 'Choose comedian'}</span>
-        </button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-72 gap-0 p-1.5">
-        <ArtistPicker title="Send request to" roleName={roleName} artists={artists} onPick={pick} />
-      </PopoverContent>
-    </Popover>
+          className="h-9 shrink-0 rounded-lg px-2.5 text-xs">
+          <Send />
+          <span className="hidden sm:inline">Choose comedian</span>
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="max-h-[90dvh] max-w-lg overflow-y-auto" showCloseButton={!isPending}>
+        <DialogHeader className="pr-6">
+          <DialogTitle>Choose comedian</DialogTitle>
+          <DialogDescription>{roleName} spot · Show stays in Planning</DialogDescription>
+        </DialogHeader>
+        <ArtistPicker roleName={roleName} artists={artists} selectedId={selected?.id} disabled={isPending}
+          onPick={artist => {
+            setSelected(artist)
+            setErrorMessage('')
+          }} />
+        <div className="space-y-3 border-t pt-3">
+          <p aria-live="polite" className="break-words text-sm text-muted-foreground empty:hidden">
+            {selected && <>Send to <strong className="text-foreground">{selected.stage_name ?? selected.full_name}</strong></>}
+          </p>
+          {errorMessage && <p role="alert" className="text-sm text-destructive">{errorMessage}</p>}
+          <DialogFooter className="flex-row justify-end">
+            <DialogClose asChild>
+              <Button type="button" variant="outline" disabled={isPending}>Cancel</Button>
+            </DialogClose>
+            <Button type="button" disabled={!selected || disabled || isPending} onClick={sendRequest}>
+              <Send /> {isPending ? 'Sending…' : 'Send request'}
+            </Button>
+          </DialogFooter>
+        </div>
+      </DialogContent>
+    </Dialog>
   )
 }
 

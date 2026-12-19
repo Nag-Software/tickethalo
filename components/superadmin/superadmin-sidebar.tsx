@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname } from 'next/navigation'
-import { AlertTriangle, Building2, ExternalLink, Inbox, LayoutDashboard, LogOut, Mic, SlidersHorizontal } from 'lucide-react'
+import { AlertTriangle, Building2, ExternalLink, Inbox, LayoutDashboard, LayoutGrid, LogOut, Mic, SlidersHorizontal } from 'lucide-react'
 import { BrandMark } from '@/components/brand/brand-logo'
 import {
   Sidebar,
@@ -23,6 +23,7 @@ const NAV = [
   { key: 'artists', label: 'Comedians', href: '/superadmin/artists', icon: Mic },
   { key: 'beta', label: 'Beta requests', href: '/superadmin/beta-requests', icon: Inbox },
   { key: 'booking', label: 'Booking engine', href: '/superadmin/booking', icon: SlidersHorizontal },
+  { key: 'design', label: 'UI & UX', href: '/superadmin/design', icon: LayoutGrid },
   { key: 'errors', label: 'Errors', href: '/superadmin/errors', icon: AlertTriangle },
 ] as const
 

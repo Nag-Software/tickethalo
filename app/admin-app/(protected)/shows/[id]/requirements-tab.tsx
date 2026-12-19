@@ -1250,7 +1250,7 @@ function AddWizard({
   ].filter(Boolean) as string[]
 
   return (
-    <Card className="gap-0 ring-primary/20 pt-5 pb-0">
+    <Card className="gap-0 ring-primary/20 pb-0">
       {/* Slim progress bar */}
       <div className="h-1 bg-muted rounded-full mx-6 mb-2 overflow-hidden ">
         <div
@@ -1259,7 +1259,7 @@ function AddWizard({
         />
       </div>
 
-      <CardHeader className="border-b pb-2.5!">
+      <CardHeader className="border-b">
         <div className="flex items-start justify-between gap-3">
           <div className="space-y-1 mt-1.5">
             <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
@@ -1290,7 +1290,7 @@ function AddWizard({
         </div>
       </CardHeader>
 
-      <CardContent className="py-5">
+      <CardContent className="py-3">
 
         {/* ── Step 1: Role ────────────────────────────────────────────────── */}
         {wizard.step === 1 && (

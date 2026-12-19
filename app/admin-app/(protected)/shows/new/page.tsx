@@ -11,7 +11,14 @@ import { CURRENCIES, normalizeCurrency } from '@/lib/currencies'
 import { VenuePicker } from '@/components/admin/venue-picker'
 import { clubLocations } from '@/lib/show-venue-write'
 import { showVenue } from '@/lib/show-venue'
-
+import { ArrowLeft, Copy, Ticket } from 'lucide-react'
+import { FIELD_FRAME_CLASS, FIELD_TRIGGER_CLASS } from '@/components/admin/form-fields'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card'
+import { Field, FieldLabel } from '@/components/ui/field'
+import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Separator } from '@/components/ui/separator'
 
 /** The currency the club sells in — the default for a new show. */
 async function getClubCurrency(clubId: string | null) {
@@ -22,15 +29,12 @@ async function getClubCurrency(clubId: string | null) {
   return normalizeCurrency(club?.currency)
 }
 
-function CurrencyOptions() {
+function ShowField({ name, label, ...props }: React.ComponentProps<typeof Input> & { name: string; label: string }) {
   return (
-    <>
-      {CURRENCIES.map((currency) => (
-        <option key={currency.code} value={currency.code}>
-          {currency.code} — {currency.name}
-        </option>
-      ))}
-    </>
+    <Field className="min-w-0 gap-1.5">
+      <FieldLabel htmlFor={name}>{label}{props.required && ' *'}</FieldLabel>
+      <Input id={name} name={name} className={FIELD_FRAME_CLASS} {...props} />
+    </Field>
   )
 }
 
@@ -40,220 +44,132 @@ export default async function NewShowPage({
   searchParams: Promise<{ from?: string }>
 }) {
   const { from } = await searchParams
-  const clubAccess = await getClubAccess()
-  const clubCurrency = await getClubCurrency(clubAccess.selectedClubId)
-  // Stedene klubben har ført under My club — det Venue-feltet søker i.
-  const locations = await clubLocations(createAdminClient(), clubAccess.selectedClubId)
-
-  if (from) {
-    const db = createAdminClient()
-    // Et arkivert show er slettet for bookeren og kan ikke brukes som mal.
-    let templateQuery = db.from('shows').select('*').eq('id', from).is('deleted_at', null)
-
-    if (clubAccess.clubIds.length === 0) {
-      templateQuery = templateQuery.eq('id', '00000000-0000-0000-0000-000000000000')
-    } else {
-      templateQuery = templateQuery.in('club_id', clubAccess.clubIds)
-    }
-
-    const { data: template } = await templateQuery.single()
-
-    if (template) {
-      return (
-        <div>
-          <AdminHeader
-            title="Duplicate show"
-            description={`Cloning: ${template.title}`}
-            actions={
-              <Link href="/admin-app/shows/new" className="text-xs text-muted-foreground hover:text-foreground transition-colors">
-                ← Pick another template
-              </Link>
-            }
-          />
-          <div className="mx-auto max-w-4xl px-6 py-6 md:px-8 md:py-8">
-            <ToastActionForm action={cloneShowAction} className="space-y-6">
-              <input type="hidden" name="template_id" value={template.id} />
-
-              {/* Show details */}
-              <div className="rounded-2xl border bg-card p-5 shadow-sm md:p-6">
-                <div className="mb-5 space-y-1">
-                  <h2 className="font-semibold text-sm">Event details</h2>
-                  <p className="text-sm text-muted-foreground">Adjust the name, date and practical details before the event is created.</p>
-                </div>
-                <div className="grid grid-cols-1 gap-4 ">
-                  <Field name="title" label="Title *" required defaultValue={template.title} />
-                </div>
-                <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
-                  <Field name="date" label="Date *" type="date" required />
-                  <Field name="start_time" label="Start" type="time" defaultValue={(template.start_time ?? '').slice(0, 5)} />
-                  <Field name="end_time" label="End" type="time" defaultValue={(template.end_time ?? '').slice(0, 5)} />
-                </div>
-                <ShowRepeat />
-                <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
-                  {/* Malen tar med seg stedet, lenken til My club inkludert. */}
-                  <VenuePicker
-                    locations={locations}
-                    defaultValue={{
-                      venue_name: template.venue_name ?? '',
-                      venue_address: template.venue_address ?? '',
-                      club_location_id: template.club_location_id ?? '',
-                      save_location: '',
-                    }}
-                  />
-                </div>
-                <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
-                  <Field name="capacity" label="Capacity" type="number" min={1} defaultValue={template.capacity?.toString() ?? ''} />
-                  {/* Prisene ligger på billettypene, og de kopieres fra malen. */}
-                  <div className="space-y-1.5">
-                    <span className="text-xs font-medium text-muted-foreground">Ticket types</span>
-                    <p className="py-2.5 text-sm text-muted-foreground">Copied from this show. Change them on the new show.</p>
-                  </div>
-                  <div className="space-y-1.5">
-                    <label className="text-xs font-medium text-muted-foreground">Currency</label>
-                    <select name="currency" defaultValue={normalizeCurrency(template.currency)}
-                      className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring">
-                      <CurrencyOptions />
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              <PendingButton pendingLabel="Creating…" type="submit"
-                className="w-full rounded-xl bg-primary px-4 py-3.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90">
-                Create show
-              </PendingButton>
-            </ToastActionForm>
-          </div>
-        </div>
-      )
-    }
-  }
-
-  // Template picker + blank option
+  const { clubIds, selectedClubId } = await getClubAccess()
   const db = createAdminClient()
-  let showsQuery = db
-    .from('shows')
-    .select('id, title, date, start_time, venue_address, venue_name, poster_url')
-    .is('deleted_at', null)
-    .order('date', { ascending: false })
-    .limit(200)
-
-  if (clubAccess.clubIds.length === 0) {
-    showsQuery = showsQuery.eq('id', '00000000-0000-0000-0000-000000000000')
-  } else {
-    showsQuery = showsQuery.in('club_id', clubAccess.clubIds)
-  }
-
-  const { data: shows } = await showsQuery
+  const [clubCurrency, locations, { data: template }] = await Promise.all([
+    getClubCurrency(selectedClubId),
+    clubLocations(db, selectedClubId),
+    from && clubIds.length
+      ? db.from('shows')
+          .select('id, title, start_time, end_time, venue_name, venue_address, club_location_id, capacity, currency')
+          .eq('id', from).is('deleted_at', null).in('club_id', clubIds).maybeSingle()
+      : { data: null },
+  ])
+  const { data: shows } = !template && clubIds.length
+    ? await db.from('shows')
+        .select('id, title, date, start_time, venue_address, venue_name, poster_url')
+        .is('deleted_at', null).in('club_id', clubIds)
+        .order('date', { ascending: false }).limit(200)
+    : { data: [] }
 
   return (
     <div>
       <AdminHeader
-        title="New show"
-        description="Pick a template or start blank"
+        title={template ? 'Duplicate show' : 'New show'}
         actions={
-          <Link href="/admin-app/shows" className="text-xs text-muted-foreground hover:text-foreground transition-colors">
-            ← Back
-          </Link>
+          <Button asChild variant="ghost" size="sm">
+            <Link href={template ? '/admin-app/shows/new#templates' : '/admin-app/shows'}>
+              <ArrowLeft /> {template ? 'Pick another template' : 'All shows'}
+            </Link>
+          </Button>
         }
       />
-      <div className="mx-auto max-w-5xl space-y-6 px-6 py-6 md:px-8 md:py-8">
-        {/* Blank show */}
-        <div className="rounded-2xl border bg-card p-5 shadow-sm md:p-6">
-          <div className="mb-5 space-y-1">
-            <h2 className="font-semibold text-sm">Blank show</h2>
-            <p className="text-sm text-muted-foreground">Start from scratch with the essentials first.</p>
-          </div>
-          <ToastActionForm action={createShowAction} className="space-y-4">
-            <div className="grid grid-cols-1 gap-4 ">
-              <Field name="title" label="Title *" required />
-            </div>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <Field name="date" label="Date *" type="date" required />
-              <Field name="start_time" label="Start" type="time" />
-              <Field name="end_time" label="End" type="time" />
-            </div>
-            <ShowRepeat />
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              <VenuePicker locations={locations} />
-            </div>
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-              <Field name="capacity" label="Capacity" type="number" min={1} />
-              {/* Blir showets første billettype («Standard»). Flere legges til på showet. */}
-              <Field name="ticket_price" label="Ticket price" type="number" min={0} step={0.01} placeholder="199" />
-              <div className="space-y-1.5">
-                <label className="text-xs font-medium text-muted-foreground">Currency</label>
-                <select name="currency" defaultValue={clubCurrency}
-                  className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring">
-                  <CurrencyOptions />
-                </select>
+      <div className="mx-auto max-w-4xl space-y-4 px-4 py-4 sm:px-6 sm:py-6">
+        <ToastActionForm key={template?.id ?? 'new'} action={template ? cloneShowAction : createShowAction}>
+          {template && <input type="hidden" name="template_id" value={template.id} />}
+          <Card>
+            <CardHeader>
+              <CardTitle>Show details</CardTitle>
+              <CardDescription>
+                {template ? `Choose a new date and review the details copied from “${template.title}”.` : (
+                  <>
+                    Start from scratch{!!shows?.length && (
+                      <> or <Link className="underline underline-offset-4 hover:text-foreground" href="#templates">use an existing show</Link></>
+                    )}.
+                  </>
+                )}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="grid grid-cols-1 items-start gap-3 sm:grid-cols-[2fr_1fr]">
+                <ShowField name="title" label="Title" required placeholder="Friday Night Comedy" defaultValue={template?.title} />
+                <ShowRepeat />
               </div>
-            </div>
-            <PendingButton pendingLabel="Creating…" type="submit"
-              className="rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
-              Create show
-            </PendingButton>
-          </ToastActionForm>
-        </div>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-[2fr_1fr_1fr]">
+                <div className="col-span-2 min-w-0 sm:col-span-1">
+                  <ShowField name="date" label="Date" type="date" required />
+                </div>
+                <ShowField name="start_time" label="Start" type="time" defaultValue={template?.start_time?.slice(0, 5)} />
+                <ShowField name="end_time" label="End" type="time" defaultValue={template?.end_time?.slice(0, 5)} />
+              </div>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <VenuePicker locations={locations} defaultValue={template ? {
+                  venue_name: template.venue_name ?? '',
+                  venue_address: template.venue_address ?? '',
+                  club_location_id: template.club_location_id ?? '',
+                  save_location: '',
+                } : undefined} />
+              </div>
+              <Separator />
+              <div className="space-y-1">
+                <CardTitle>Tickets</CardTitle>
+                <CardDescription>
+                  {template ? 'Ticket types and prices are copied from the original show.' : 'The price applies to the Standard ticket. You can add more ticket types later.'}
+                </CardDescription>
+              </div>
+              <div className={template ? 'grid grid-cols-1 gap-3 sm:grid-cols-2' : 'grid grid-cols-1 gap-3 sm:grid-cols-3'}>
+                <ShowField name="capacity" label="Capacity" type="number" min={1} placeholder="e.g. 120" defaultValue={template?.capacity ?? ''} />
+                {!template && <ShowField name="ticket_price" label="Ticket price" type="number" min={0} step={0.01} placeholder="199.00" />}
+                <Field className="min-w-0 gap-1.5">
+                  <FieldLabel htmlFor="currency">Currency</FieldLabel>
+                  <Select name="currency" defaultValue={template ? normalizeCurrency(template.currency) : clubCurrency}>
+                    <SelectTrigger id="currency" className={`${FIELD_TRIGGER_CLASS} data-[size=default]:h-10`}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {CURRENCIES.map(({ code, name }) => (
+                        <SelectItem key={code} value={code}>{code} — {name}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </Field>
+              </div>
+            </CardContent>
+            <CardFooter className="justify-end gap-2 border-t">
+              <Button asChild variant="outline"><Link href="/admin-app/shows">Cancel</Link></Button>
+              <PendingButton pendingLabel="Creating…" type="submit">Create show</PendingButton>
+            </CardFooter>
+          </Card>
+        </ToastActionForm>
 
-        {/* Template picker */}
-        {(shows ?? []).length > 0 && (
-          <div id="templates" className="scroll-mt-20 rounded-2xl border bg-card p-5 shadow-sm md:p-6">
-            <div className="mb-5 space-y-1">
-              <h2 className="font-semibold text-sm">Clone an existing show</h2>
-              <p className="text-sm text-muted-foreground">Use an existing show as a starting point to save time.</p>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-              {(shows ?? []).map(s => (
-                <Link
-                  key={s.id}
-                  href={`/admin-app/shows/new?from=${s.id}`}
-                  className="group overflow-hidden rounded-xl border bg-background/80 transition-colors hover:border-primary hover:bg-primary/5"
-                >
-                  <div className="relative aspect-[3/4] border-b bg-muted/20">
-                    {s.poster_url ? (
-                      <Image
-                        src={s.poster_url}
-                        alt={s.title}
-                        fill
-                        sizes="(max-width: 768px) 100vw, 33vw"
-                        className="object-contain transition duration-300 group-hover:scale-[1.01]"
-                      />
-                    ) : (
-                      <div className="flex h-full items-end bg-black p-4 text-white">
-                        <p className="text-lg font-semibold leading-tight">{s.title}</p>
-                      </div>
-                    )}
-                  </div>
-                  <div className="space-y-1 p-4">
-                    <p className="font-semibold text-sm transition-colors group-hover:text-primary">{s.title}</p>
-                    <p className="text-xs text-muted-foreground">
-                      {s.start_time ? s.start_time.slice(0, 5) : 'Time TBA'}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {showVenue(s).line ?? 'Venue TBA'}
-                    </p>
-                  </div>
-                </Link>
+        {!!shows?.length && (
+          <Card id="templates" className="scroll-mt-20">
+            <CardHeader>
+              <CardTitle>Duplicate a show</CardTitle>
+              <CardDescription>Choose a show to copy its details and ticket types.</CardDescription>
+            </CardHeader>
+            <CardContent className="grid grid-cols-1 gap-2 md:grid-cols-2">
+              {shows.map(show => (
+                <Button key={show.id} asChild variant="outline" className="h-auto min-w-0 justify-start gap-3 rounded-xl p-3 text-left">
+                  <Link href={`/admin-app/shows/new?from=${show.id}`}>
+                    <span className="relative grid h-14 w-11 shrink-0 place-items-center overflow-hidden rounded-md bg-muted">
+                      {show.poster_url ? <Image src={show.poster_url} alt="" fill sizes="44px" className="object-cover" /> : <Ticket />}
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate">{show.title}</span>
+                      <span className="block truncate text-xs font-normal text-muted-foreground">
+                        {show.date} · {show.start_time?.slice(0, 5) || 'Time TBA'}
+                      </span>
+                      <span className="block truncate text-xs font-normal text-muted-foreground">{showVenue(show).line ?? 'Venue TBA'}</span>
+                    </span>
+                    <Copy className="text-muted-foreground" />
+                  </Link>
+                </Button>
               ))}
-            </div>
-          </div>
+            </CardContent>
+          </Card>
         )}
       </div>
-    </div>
-  )
-}
-
-function Field({ name, label, required, type = 'text', placeholder, min, step, defaultValue }: {
-  name: string; label: string; required?: boolean; type?: string
-  placeholder?: string; min?: number; step?: number; defaultValue?: string
-}) {
-  return (
-    <div className="space-y-1.5">
-      <label className="text-xs font-medium text-muted-foreground">{label}</label>
-      <input name={name} type={type} required={required} placeholder={placeholder}
-        min={min} step={step} defaultValue={defaultValue}
-        className="w-full rounded-lg border border-input bg-background px-3 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-ring" />
     </div>
   )
 }
