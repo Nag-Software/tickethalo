@@ -1,6 +1,5 @@
 import { artistMatchesRole } from '@/lib/artist-roles'
 import { meetsSkillLevel, rankingScore, type SkillLevel } from '@/lib/artist-score'
-import { offerTarget } from '@/lib/booking-schedule'
 import type { BookingSettings } from '@/lib/booking-settings'
 import type { ArtistGender, BookingOfferSource, EnergyLevel } from '@/types/database'
 
@@ -251,33 +250,23 @@ export function pendingOffersToWithdraw({
 /**
  * Hvor mange nye tilbud motoren kan sende på én plass akkurat nå.
  *
- * `target` er bølgen: hvor mange ubesvarte tilbud fra motoren hvert ledige
- * sete skal ha i dag (se `offerTarget` i lib/booking-schedule.ts). Målet
- * gjør at kjøringen kan skje så ofte den vil — etter hvert nei, hver
- * morgen — uten at noen plass får flere tilbud enn bølgen tilsier.
- *
- * Et sete der bookeren har sendt et tilbud selv, holdes utenfor så lenge
- * tilbudet venter på svar. Ellers sendte motoren den samme plassen til
- * andre, og den som svarte først, fikk den — ikke den bookeren valgte. Sier
- * komikeren nei, eller tilbudet går ut, tar motoren setet igjen.
+ * Dagskvoten gjelder nye automatiske tilbud, med erstatning ved avslag.
+ * Taket gjelder alle åpne tilbud på plassen, også bookerens egne.
  */
 export function offerQuota({
-  quantity,
-  filled,
-  pendingAuto,
-  pendingManual,
-  target,
+  quantity, filled, pendingAuto, pendingManual, sentToday, settings,
 }: {
   quantity: number
   filled: number
   pendingAuto: number
   pendingManual: number
-  target: number
+  sentToday: number
+  settings: Pick<BookingSettings, 'offers_per_day' | 'offers_per_slot'>
 }) {
-  const openSeats = Math.max(0, quantity - filled)
-  const slotsNeeded = Math.max(0, openSeats - pendingManual)
-  const maxNewOffers = Math.max(0, slotsNeeded * Math.max(0, target) - pendingAuto)
-
+  const slotsNeeded = Math.max(0, quantity - filled - pendingManual)
+  const dailyRoom = settings.offers_per_day - sentToday
+  const openRoom = settings.offers_per_slot - pendingAuto - pendingManual
+  const maxNewOffers = slotsNeeded ? Math.max(0, Math.min(dailyRoom, openRoom)) : 0
   return { slotsNeeded, currentPendingOffers: pendingAuto, maxNewOffers }
 }
 
@@ -375,9 +364,8 @@ export function waveEntries<R extends WaveRequirement>({
   filled,
   pendingAuto,
   pendingManual,
-  now,
+  sentToday,
   settings,
-  rush,
   queues,
 }: {
   requirements: R[]
@@ -386,9 +374,8 @@ export function waveEntries<R extends WaveRequirement>({
   filled: ReadonlyMap<string, number>
   pendingAuto: ReadonlyMap<string, number>
   pendingManual: ReadonlyMap<string, number>
-  now: Date
+  sentToday: ReadonlyMap<string, number>
   settings: BookingSettings
-  rush: boolean
   /** Bookerens kø per plass. De som er fjernet derfra, er ikke kandidater. */
   queues?: ReadonlyMap<string, SpotQueue>
 }): WaveEntry<R>[] {
@@ -400,13 +387,13 @@ export function waveEntries<R extends WaveRequirement>({
     // Låst: bookeren fyller plassen selv.
     if (req.locked) return []
 
-    const target = offerTarget({ autoStartedAt: req.auto_started_at, now, settings, rush })
     const { slotsNeeded, currentPendingOffers, maxNewOffers } = offerQuota({
       quantity: req.quantity,
       filled: filled.get(req.id) ?? 0,
       pendingAuto: pendingAuto.get(req.id) ?? 0,
       pendingManual: pendingManual.get(req.id) ?? 0,
-      target,
+      settings,
+      sentToday: sentToday.get(req.id) ?? 0,
     })
 
     if (slotsNeeded <= 0 || maxNewOffers <= 0) return []
@@ -651,11 +638,6 @@ export type UnstartedSpotInput = {
  * Plassene som fortsatt kan fylles av forslaget: automatikken er ikke startet
  * på dem, de er ikke åpne for søknader, de venter ikke på bookerens valg etter
  * en fjerning, og de har ledige seter.
- *
- * Et manuelt tilbud flytter showet fra utkast til booking uten å starte
- * automatikken (`sendManualBookingOffer`). Før dette forsvant «Suggest
- * line-up now» med utkastet, og resten av lineupen kunne bare fylles for hånd
- * (ClickUp «Auto suggest selv om valgt en eller flere spots manuelt»).
  *
  * `taken` er seter som er tatt per plass: bekreftede komikere og tilbud som
  * venter på svar.

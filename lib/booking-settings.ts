@@ -20,14 +20,14 @@ export type BookingSettings = {
   rotation_window_days: number
   /** To show samme dato kolliderer når starttidene er nærmere enn dette. */
   conflict_window_hours: number
-  /** Nye tilbud per ledig sete per dag. */
+  /** Nye automatiske tilbud per plass per norsk kalenderdag. */
   offers_per_day: number
-  /** Taket: aktive tilbud fra motoren på ett sete. */
+  /** Alle åpne tilbud på én plass. */
   offers_per_slot: number
   offer_response_days: number
   /** Svarfrist på tilbud sendt etter lineup-fristen. */
   late_offer_response_hours: number
-  /** Dager før lineup-fristen der motoren sender alt med en gang. */
+  /** Dager før lineup-fristen der bookeren varsles. */
   rush_days: number
   /** Timer igjen av svarfristen når påminnelsen går. */
   reminder_hours: number
@@ -78,14 +78,14 @@ export const BOOKING_SETTING_FIELDS: BookingSettingField[] = [
     key: 'offers_per_day',
     label: 'New offers per spot per day',
     unit: 'offers',
-    help: 'On the first day the best get the offer. Every morning the number grows by this much, up to the cap below.',
+    help: 'New automatic offers per spot each day. The daily allowance resets at midnight in Oslo.',
     min: 1, max: 10, step: 1, decimals: false,
   },
   {
     key: 'offers_per_slot',
     label: 'Max open offers on one spot',
     unit: 'offers',
-    help: 'The cap on how many can be waiting to answer for the same spot at once.',
+    help: 'Maximum unanswered offers per spot at once, including manual requests.',
     min: 1, max: 50, step: 1, decimals: false,
   },
   {
@@ -111,9 +111,9 @@ export const BOOKING_SETTING_FIELDS: BookingSettingField[] = [
   },
   {
     key: 'rush_days',
-    label: 'Send everything from',
+    label: 'Lineup deadline warning',
     unit: 'days before the deadline',
-    help: 'This close to the lineup deadline the engine stops stepping up and sends all offers at once.',
+    help: 'Warn the booker when spots are still open this close to the lineup deadline. This does not increase the number of offers.',
     min: 0, max: 60, step: 1, decimals: false,
   },
   {

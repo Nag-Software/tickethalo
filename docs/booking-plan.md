@@ -140,9 +140,9 @@ Lenkene til `/available-dates` (godkjenningsmailen i `lib/actions/artist.ts`, ne
 ## Fase 4 – Tilbud i bølger
 
 ### Regler
-- **Mål per ledig sete:** `min(10, 2 × dag)`, der dag 1 er dagen automatikken startet på plassen, regnet i norsk tid. Hver morgen øker målet med 2.
-- Motoren sender `mål − aktive tilbud fra motoren`, i poengrekkefølge. Målet gjør at kjøringen kan skje så ofte den vil uten å sende for mange. Sier noen nei, går tilbudet til neste med en gang.
-- **Hastemodus:** fra 5 dager før lineup-fristen, og etter fristen, er målet 10.
+- Hver plass får inntil `offers_per_day` nye automatiske tilbud per norsk kalenderdag. Ubrukt kvote overføres ikke. Et avslag samme dag frigjør en ny utsending.
+- `offers_per_slot` begrenser summen av åpne manuelle og automatiske tilbud på plassen.
+- **Varsling:** fra 5 dager før lineup-fristen varsles bookeren om ledige plasser.
 - **Svarfrist:** 7 døgn, men aldri senere enn lineup-fristen. Etter fristen: 48 timer, og aldri senere enn dagen før showet. På showdagen sender motoren ikke nye tilbud, men varsler bookeren.
 - **Lineup-frist:** 14 dager før showet som standard, settes per klubb på «Min klubb».
 - Manuelle tilbud holder setet, som nå.
@@ -166,7 +166,7 @@ Lenkene til `/available-dates` (godkjenningsmailen i `lib/actions/artist.ts`, ne
 - `clubs.lineup_deadline_days` (14).
 - `booking_scoring_config`: `offers_per_day` (2), `offer_response_days` (7), `rush_days` (5), `reminder_hours` (48) og `late_offer_response_hours` (48).
 
-**Tester:** målet per dag og i hastemodus, svarfristen rundt lineup-fristen og showdagen, og hvem som får påminnelse.
+**Tester:** målet per dag og nær fristen, svarfristen rundt lineup-fristen og showdagen, og hvem som får påminnelse.
 
 **Ferdig når:** et nytt show sender til de 2 beste per sete første dag, trapper opp til 10 over fem dager, og bytter ut utløpte og avslåtte tilbud uten at noen gjør noe.
 
@@ -287,7 +287,7 @@ Rekkefølgen følger avhengighetene: fase 5 bruker reglene fra 1, 3 og 4, og fas
 Disse er ikke avtalt, og kan endres når som helst:
 
 - 3 timer mellom to show før det regnes som kollisjon.
-- Lineup-frist 14 dager før showet, hastemodus fra 5 dager før fristen, 48 timers svarfrist etter fristen.
+- Lineup-frist 14 dager før showet, varsling fra 5 dager før fristen, 48 timers svarfrist etter fristen.
 - Påminnelse 48 timer før fristen.
 - Rotasjonsstraff 10 poeng per plass i samme klubb innen 30 dager.
 - Terskler for varsler: 3 døgn for bookerens eget tilbud, 3 nei på samme plass, 14 dager for utkast.

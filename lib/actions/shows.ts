@@ -1,4 +1,4 @@
-'use server'
+import { showSlugBase } from '@/lib/show-series'
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { DEFAULT_TICKET_TYPE_NAME } from '@/lib/ticket-types'
@@ -8,8 +8,7 @@ import { DEFAULT_TICKET_TYPE_NAME } from '@/lib/ticket-types'
  */
 export async function createShow(input: {
   title: string
-  slug: string
-  date: string
+  dates: string[]
   description?: string
   start_time?: string
   end_time?: string
@@ -21,42 +20,54 @@ export async function createShow(input: {
   /** Prisen på showets første billettype, «Standard». */
   ticket_price?: number
   currency?: string
-  club_id?: string | null
+  club_id: string
 }) {
   const admin = createAdminClient()
 
-  const { data, error } = await admin
-    .from('shows')
-    .insert({
-      title: input.title,
-      slug: input.slug,
-      date: input.date,
-      description: input.description ?? null,
-      start_time: input.start_time ?? null,
-      end_time: input.end_time ?? null,
-      venue_name: input.venue_name ?? null,
-      venue_address: input.venue_address ?? null,
-      club_location_id: input.club_location_id ?? null,
-      capacity: input.capacity ?? null,
-      currency: input.currency ?? 'NOK',
-      club_id: input.club_id ?? null,
-      status: 'draft',
+  const { data: club, error: cityError } = await admin.from('clubs').select('city').eq('id', input.club_id).single()
+  if (cityError) throw new Error(cityError.message)
+  const title = input.title.trim()
+  if (!title) throw new Error('Give the show a title.')
+  const base = showSlugBase(title, club.city)
+  const shows = input.dates.map(date => ({
+    id: crypto.randomUUID(), title, date,
+    description: input.description ?? null,
+    start_time: input.start_time ?? null,
+    end_time: input.end_time ?? null,
+    venue_name: input.venue_name ?? null,
+    venue_address: input.venue_address ?? null,
+    club_location_id: input.club_location_id ?? null,
+    capacity: input.capacity ?? null,
+    currency: input.currency ?? 'NOK',
+    club_id: input.club_id,
+    status: 'draft' as const,
+    recurring: input.dates.length > 1,
+  }))
+  // One insert for the whole series. The unique index arbitrates simultaneous creates.
+  for (let attempt = 0; ; attempt++) {
+    const { data, error: lookupError } = await admin.from('shows').select('slug').like('slug', base + '-%')
+    if (lookupError) throw new Error(lookupError.message)
+    const taken = new Set(data.map(row => row.slug))
+    let next = 1
+    const rows = shows.map(show => {
+      while (taken.has(base + '-' + next)) next++
+      return { ...show, slug: base + '-' + next++ }
     })
-    .select('id')
-    .single()
-
-  if (error) throw new Error(error.message)
+    const { error } = await admin.from('shows').insert(rows)
+    if (!error) break
+    if (error.code !== '23505' || attempt >= 4) throw new Error(error.message)
+  }
 
   // Prisen er showets første billettype. `shows.ticket_price` følger av den
   // (triggeren i migrasjon 073).
   if (input.ticket_price !== undefined) {
     const { error: typeError } = await admin
       .from('show_ticket_types')
-      .insert({ show_id: data.id, name: DEFAULT_TICKET_TYPE_NAME, price: input.ticket_price, position: 0 })
+      .insert(shows.map(show => ({ show_id: show.id, name: DEFAULT_TICKET_TYPE_NAME, price: input.ticket_price!, position: 0 })))
     if (typeError) throw new Error(`The event was created, but its ticket price could not be saved: ${typeError.message}`)
   }
 
-  return data
+  return shows
 }
 
 

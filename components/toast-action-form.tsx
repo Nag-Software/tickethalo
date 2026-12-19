@@ -55,6 +55,7 @@ export function ToastActionForm({ action, successMessage, children, className, .
       data-pending={isPending ? '' : undefined}
       onSubmit={(event) => {
         event.preventDefault()
+        if (isPending) return
         const form = event.currentTarget
         const formData = new FormData(form)
         const submitter = (event.nativeEvent as SubmitEvent).submitter

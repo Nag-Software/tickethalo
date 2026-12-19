@@ -3,6 +3,7 @@
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
 import { createAdminClient } from '@/lib/supabase/admin'
+import { showDates } from '@/lib/show-series'
 import { createShow } from '@/lib/actions/shows'
 import { copyTicketTypes } from '@/lib/ticket-types-copy'
 import { acceptBookingOfferById, automateFullbookedShow, cancelConfirmedSpotForOffer, runAutomaticBookingForShow, sendManualBookingOffer, startAutoBooking } from '@/lib/actions/booking'
@@ -452,27 +453,15 @@ async function cloneMarketingDesigns(
  * Radene er vanlige krav — bookeren døper om, endrer honorar eller sletter
  * dem fra Lineup-fanen. Se `defaultLineupSpots` for selve oppsettet.
  */
-async function seedDefaultLineup(showId: string, clubId: string | null) {
-  const db = createAdminClient()
-  // Klubbens egne spot-typer, i klubbens rekkefølge. Se migrasjon 100.
-  const types = await getClubSpotTypes(db, clubId)
-  const { error } = await db
-    .from('show_requirements')
-    .insert(defaultLineupSpots(types.length > 0 ? types : undefined).map((spot) => ({ show_id: showId, ...spot })))
-
-  // Showet er allerede opprettet her, så feilen sier hva som mangler — ikke
-  // at opprettelsen feilet.
-  if (error) throw new Error(`The event was created, but the standard lineup could not be added: ${error.message}`)
-}
-
 export async function createShowAction(formData: FormData) {
+  let dates: string[]
+  try { dates = showDates(formData) } catch (error) { return { error: actionErrorMessage(error) } }
   const clubId = await getDefaultClubIdForAdmin()
   const venue = await resolveShowVenue(createAdminClient(), clubId, venueSelectionFromForm(formData))
   const input = {
     title: formData.get('title') as string,
-    slug: formData.get('slug') as string,
     description: (formData.get('description') as string) || undefined,
-    date: formData.get('date') as string,
+    dates,
     start_time: (formData.get('start_time') as string) || undefined,
     end_time: (formData.get('end_time') as string) || undefined,
     ...venue,
@@ -487,13 +476,22 @@ export async function createShowAction(formData: FormData) {
   const priceError = ticketPriceError(input.ticket_price, input.currency)
   if (priceError) throw new Error(priceError)
 
-  const show = await createShow(input)
-  await seedDefaultLineup(show.id, clubId)
+  const shows = await createShow(input)
+  const db = createAdminClient()
+  const types = await getClubSpotTypes(db, clubId)
+  const spots = defaultLineupSpots(types.length ? types : undefined)
+  const { error } = await db.from('show_requirements').insert(
+    shows.flatMap(show => spots.map(spot => ({ show_id: show.id, ...spot }))),
+  )
+  if (error) return { error: 'Drafts created, but the default lineup could not be added. Check Shows before retrying.' }
+  const [show] = shows
   // Standardoppsettet er det første bookeren skal se på — ikke oversikten.
   redirect(`/admin-app/shows/${show.id}?tab=lineup`)
 }
 
 export async function cloneShowAction(formData: FormData) {
+  let dates: string[]
+  try { dates = showDates(formData) } catch (error) { return { error: actionErrorMessage(error) } }
   const templateId = formData.get('template_id') as string
   await assertShowAccess(templateId)
   const clubId = await getDefaultClubIdForAdmin()
@@ -501,10 +499,9 @@ export async function cloneShowAction(formData: FormData) {
   const venue = await resolveShowVenue(db, clubId, venueSelectionFromForm(formData))
 
   // Create the new show
-  const show = await createShow({
+  const shows = await createShow({
     title: formData.get('title') as string,
-    slug: formData.get('slug') as string,
-    date: formData.get('date') as string,
+    dates,
     start_time: optionalText(formData.get('start_time')) ?? undefined,
     end_time: optionalText(formData.get('end_time')) ?? undefined,
     ...venue,
@@ -513,18 +510,16 @@ export async function cloneShowAction(formData: FormData) {
     club_id: clubId,
   })
 
-  // Billettypene og type gig følger malen.
-  await copyTicketTypes(templateId, show.id)
   const { data: template } = await db.from('shows').select('gig_types').eq('id', templateId).maybeSingle()
   const templateGigTypes = normalizeGigTypes(template?.gig_types)
+  const ids = shows.map(show => show.id)
   if (templateGigTypes.length > 0) {
-    const { error: gigError } = await db.from('shows').update({ gig_types: templateGigTypes }).eq('id', show.id)
-    if (gigError) console.warn(`[Shows] Could not copy gig type to show ${show.id}: ${gigError.message}`)
+    const { error } = await db.from('shows').update({ gig_types: templateGigTypes }).in('id', ids)
+    if (error) return { error: 'Drafts created, but the gig types could not be copied. Check Shows before retrying.' }
   }
 
   // Collect requirements from indexed form fields (req_0_*, req_1_*, …)
   const newReqs: Array<{
-    show_id: string
     role_name: string
     quantity: number
     lineup_position: number
@@ -543,7 +538,6 @@ export async function cloneShowAction(formData: FormData) {
     if (roleName) {
       const compensationType = optionalCompensationType(formData.get(`req_${i}_compensation_type`))
       newReqs.push({
-        show_id: show.id,
         role_name: roleName,
         quantity: Math.max(1, Number(formData.get(`req_${i}_quantity`) ?? 1)),
         lineup_position: Math.max(1, Number(formData.get(`req_${i}_lineup_position`) ?? (i + 1))),
@@ -569,7 +563,6 @@ export async function cloneShowAction(formData: FormData) {
       .order('created_at')
     for (const r of templateReqs ?? []) {
       newReqs.push({
-        show_id: show.id,
         role_name: canonicalRoleLabel(r.role_name) ?? r.role_name,
         quantity: r.quantity,
         lineup_position: r.lineup_position,
@@ -584,16 +577,23 @@ export async function cloneShowAction(formData: FormData) {
     }
   }
 
-  if (newReqs.length > 0) {
-    await db.from('show_requirements').insert(newReqs)
-  } else {
-    // Malen har ingen lineup å kopiere — da starter kopien på standardoppsettet,
-    // som et hvilket som helst nytt show.
-    await seedDefaultLineup(show.id, clubId)
+  try {
+    const spots = newReqs.length ? newReqs : defaultLineupSpots(await getClubSpotTypes(db, clubId))
+    const { error } = await db.from('show_requirements').insert(
+      ids.flatMap(show_id => spots.map(spot => ({ ...spot, show_id }))),
+    )
+    if (error) throw new Error(error.message)
+    for (let i = 0; i < ids.length; i += 4) {
+      await Promise.all(ids.slice(i, i + 4).map(id => Promise.all([
+        copyTicketTypes(templateId, id),
+        cloneMarketingDesigns(db, templateId, id),
+      ])))
+    }
+  } catch (error) {
+    console.error('[Shows] Draft setup failed', error)
+    return { error: 'Drafts created, but some details could not be copied. Check Shows before retrying.' }
   }
-
-  await cloneMarketingDesigns(db, templateId, show.id)
-
+  const [show] = shows
   redirect(`/admin-app/shows/${show.id}?tab=lineup`)
 }
 
@@ -1343,22 +1343,23 @@ export async function cancelOfferAction(formData: FormData) {
   await assertOfferAccess(showId, offerId)
   const db = createAdminClient()
 
+  // Komikeren kan ha rukket å svare siden bookeren åpnet siden.
   const { data: offer, error: offerError } = await db
     .from('booking_offers')
-    .select('artist_id, status')
+    .update({ status: 'cancelled', responded_at: new Date().toISOString() })
     .eq('id', offerId)
     .eq('show_id', showId)
+    .eq('status', 'sent')
+    .select('artist_id')
     .maybeSingle()
 
   if (offerError) throw new Error(offerError.message)
-
-  await db.from('booking_offers').update({ status: 'cancelled', responded_at: new Date().toISOString() }).eq('id', offerId)
-  if (offer) {
-    await excludeArtistFromAutomaticBooking(db, showId, offer.artist_id, 'admin_cancelled_offer')
-    // Bare et tilbud som faktisk sto ute: komikeren har en e-post med en lenke
-    // som nå ikke virker.
-    if (offer.status === 'sent') notifyLineupChange(showId, { removed: [], withdrawn: [offer.artist_id] })
+  if (!offer) {
+    revalidatePath(`/admin-app/shows/${showId}`)
+    return
   }
+  await excludeArtistFromAutomaticBooking(db, showId, offer.artist_id, 'admin_cancelled_offer')
+  notifyLineupChange(showId, { removed: [], withdrawn: [offer.artist_id] })
   scheduleShowAutomation(showId, 'cancel-offer')
   revalidatePath(`/admin-app/shows/${showId}`)
 }
@@ -1370,8 +1371,8 @@ export async function cancelOfferAction(formData: FormData) {
  * Valgt av prosjektleder (2026-11-17):
  *  - Tilbud som er ute trekkes, og komikerne får beskjed. I planlegging
  *    går det ingen tilbud, heller ikke de som allerede står ute.
- *  - Bookede komikere beholder plassen. Lineup-fanen viser da booking-
- *    visningen, så de ikke forsvinner (se page.tsx).
+ *  - Bookede komikere beholder plassen. De vises i planlegging og kan
+ *    administreres via «Manage confirmed comedians».
  *
  * Stempelet `auto_started_at` nullstilles på alle plassene: når bookingen
  * startes igjen, er det dag 1. Uten det ville en plass som sto på dag 6
@@ -2007,9 +2008,7 @@ export async function deleteShowAction(formData: FormData): Promise<{ error: str
     return failure(actionErrorMessage(error))
   }
 
-  // Utenfor try/catch: `redirect` kaster, og catch-grenen ville gjort
-  // navigeringen om til en feilmelding.
-  redirect('/admin-app/shows')
+  return undefined
 }
 
 /**
@@ -2179,4 +2178,17 @@ export async function refundAllShowTicketsAction(formData: FormData): Promise<Re
   } finally {
     if (started) revalidateShowSales(showId, slug)
   }
+}
+
+export async function dismissBookingAlert(form: FormData) {
+  const showId = String(form.get('show_id') ?? '')
+  const key = String(form.get('alert_id') ?? '')
+  await assertShowAccess(showId)
+  const profileId = await currentProfileId()
+  if (!profileId || !key.startsWith(showId + ':') || key.length > 180) throw new Error('Invalid alert.')
+  const { error } = await createAdminClient().from('booker_notices').upsert({
+    show_id: showId, profile_id: profileId, notice_key: key, dismissed: true,
+  }, { onConflict: 'profile_id,notice_key' })
+  if (error) throw new Error('Could not dismiss this alert.')
+  revalidatePath('/admin-app/shows')
 }

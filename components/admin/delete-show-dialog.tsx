@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import { Checkbox } from '@/components/ui/checkbox'
 import Link from 'next/link'
 import { toast } from 'sonner'
@@ -16,7 +16,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
-import { isNextControlFlowError, useShowSalesAction } from '@/components/admin/show-sales-action'
+import { isNextControlFlowError } from '@/components/admin/show-sales-action'
 import { DESTRUCTIVE_BOX, INLINE_ACTION_TRIGGER, WARNING_BOX } from '@/components/admin/show-sales-styles'
 import { deleteShowAction, getShowSalesOverviewAction } from '@/app/admin-app/(protected)/shows/actions'
 import { isTicketSalesStopped, type ShowSalesOverviewDto } from '@/lib/show-sales-shared'
@@ -57,15 +57,25 @@ export function DeleteShowDialog({
   const [loadError, setLoadError] = useState<string | null>(null)
   const [understood, setUnderstood] = useState(false)
   const [isLoading, startLoading] = useTransition()
-  const { isPending, run } = useShowSalesAction()
+  const [isPending, startDeleting] = useTransition()
+  const [slow, setSlow] = useState(false)
+  const request = useRef(0)
+  useEffect(() => {
+    if (!open || (!isPending && !isLoading)) return
+    const timer = setTimeout(() => setSlow(true), 12000)
+    return () => clearTimeout(timer)
+  }, [open, isPending, isLoading])
 
   const triggerLabel = label ?? (variant === 'danger' ? 'Delete show' : 'Delete')
 
   function load() {
+    const id = ++request.current
+    setSlow(false)
     setLoadError(null)
     startLoading(async () => {
       try {
         const result = await getShowSalesOverviewAction(showId)
+        if (id !== request.current) return
         if ('error' in result) {
           setOverview(null)
           setLoadError(result.error)
@@ -74,6 +84,7 @@ export function DeleteShowDialog({
         setOverview(result)
       } catch (error) {
         if (isNextControlFlowError(error)) throw error
+        if (id !== request.current) return
         setOverview(null)
         setLoadError(error instanceof Error && error.message ? error.message : 'Could not check ticket sales for this show.')
       }
@@ -84,20 +95,26 @@ export function DeleteShowDialog({
     const formData = new FormData()
     formData.set('show_id', showId)
 
-    run(
-      () => deleteShowAction(formData),
-      (result) => {
+    if (isPending) return
+    setSlow(false)
+    startDeleting(async () => {
+      try {
+        const result = await deleteShowAction(formData)
         if (result?.error) {
           toast.error(result.error)
-          // Noe har endret seg siden dialogen åpnet. Vis det som gjelder nå.
           setUnderstood(false)
           load()
           return
         }
-        toast.success(outcome === 'archive' ? `“${showTitle}” was deleted and archived.` : `“${showTitle}” was deleted.`)
         setOpen(false)
-      },
-    )
+        toast.success(outcome === 'archive' ? 'Show archived.' : 'Show deleted.')
+        window.location.replace('/admin-app/shows')
+      } catch (error) {
+        if (isNextControlFlowError(error)) throw error
+        toast.error('Could not confirm deletion. Refresh Shows before trying again.')
+        setOpen(false)
+      }
+    })
   }
 
   return (
@@ -105,7 +122,8 @@ export function DeleteShowDialog({
       open={open}
       onOpenChange={(next) => {
         // En sletting som er underveis skal ikke se avbrutt ut.
-        if (!next && isPending) return
+        if (!next && isPending && !slow) return
+        if (!next) request.current++
         setOpen(next)
         if (next) {
           setUnderstood(false)
@@ -114,6 +132,7 @@ export function DeleteShowDialog({
       }}
     >
       <DialogTrigger
+        disabled={isPending}
         aria-label={variant === 'icon' ? `${triggerLabel}: ${showTitle}` : undefined}
         className={cn(
           INLINE_ACTION_TRIGGER,
@@ -125,6 +144,12 @@ export function DeleteShowDialog({
       </DialogTrigger>
 
       <DialogContent lang="en" className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-lg">
+        {slow && (isPending || isLoading) && (
+          <div role="status" className="space-y-2 text-sm">
+            <p>{isPending ? 'Deletion is taking longer than expected. Closing this dialog does not cancel it. Check Shows before retrying.' : 'Checking sales is taking longer than expected.'}</p>
+            <DialogClose asChild><Button variant="outline">Close</Button></DialogClose>
+          </div>
+        )}
         {overview && !isLoading ? (
           overview.deletion === 'blocked' ? (
             <BlockedLayout overview={overview} onNavigate={() => setOpen(false)} />

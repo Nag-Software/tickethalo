@@ -10,6 +10,7 @@ import {
   type WaveEntry,
   type WaveRequirement,
 } from '@/lib/booking-rules'
+import { sentTodayBySpot } from '@/lib/booking-schedule'
 import { DEFAULT_BOOKING_SETTINGS } from '@/lib/booking-settings'
 
 const settings = DEFAULT_BOOKING_SETTINGS
@@ -69,14 +70,50 @@ describe('which spots get offers now', () => {
     filled: new Map<string, number>(),
     pendingAuto: new Map<string, number>(),
     pendingManual: new Map<string, number>(),
-    now,
+    sentToday: new Map<string, number>(),
     settings,
-    rush: false,
   }
 
   it('gives an open seat two offers on day one', () => {
     const [row] = waveEntries({ ...base, requirements: [spot('s1')] })
     expect(row).toMatchObject({ requirementId: 's1', slotsNeeded: 1, maxNewOffers: 2, candidateCount: 3 })
+  })
+
+  it('respects the configured opening limit even with a long deadline warning window', () => {
+    const input = {
+      ...base, requirements: [spot('s1')],
+      settings: { ...settings, offers_per_day: 3, offers_per_slot: 5, rush_days: 60 },
+    }
+    expect(waveEntries({ ...input, sentToday: new Map([['s1', 2]]) })[0].maxNewOffers).toBe(1)
+    expect(waveEntries({ ...input, sentToday: new Map([['s1', 3]]) })).toEqual([])
+    expect(waveEntries({ ...input, pendingManual: new Map([['s1', 1]]) })).toEqual([])
+  })
+
+  it('never catches up missed days or exceeds either limit', () => {
+    const input = {
+      ...base, requirements: [spot('s1', { auto_started_at: '2026-09-01T00:00:00Z' })],
+      settings: { ...settings, offers_per_day: 1, offers_per_slot: 5 },
+    }
+    expect(waveEntries(input)[0].maxNewOffers).toBe(1)
+    expect(waveEntries({ ...input, sentToday: new Map([['s1', 1]]) })).toEqual([])
+    expect(waveEntries({ ...input, pendingAuto: new Map([['s1', 5]]) })).toEqual([])
+  })
+
+  it('replaces same-day declines once per vacancy, even after several refusals', () => {
+    const offer = { auto_sent_requirement_id: 's1', sent_at: now.toISOString(), status: 'declined' }
+    const input = {
+      ...base, requirements: [spot('s1')],
+      settings: { ...settings, offers_per_day: 1, offers_per_slot: 5 },
+      involved: new Set(['a', 'b']),
+      sentToday: sentTodayBySpot([offer, offer], now),
+      pendingAuto: new Map([['s1', 4]]),
+    }
+    const entries = waveEntries(input)
+    expect(entries[0].maxNewOffers).toBe(1)
+    expect(picks(planOfferWave({ ...input, entries }))).toEqual(['s1:c'])
+    const sentToday = sentTodayBySpot([offer, offer, { ...offer, status: 'sent' }], now)
+    expect(waveEntries({ ...input, sentToday })).toEqual([])
+    expect(waveEntries({ ...input, pendingAuto: new Map([['s1', 5]]) })).toEqual([])
   })
 
   it('leaves spots not started and filled spots alone', () => {
@@ -218,9 +255,8 @@ describe('the booker’s queue', () => {
       filled: new Map(),
       pendingAuto: new Map(),
       pendingManual: new Map(),
-      now,
+      sentToday: new Map<string, number>(),
       settings,
-      rush: false,
       queues,
     })
     expect(row.candidateCount).toBe(3)
@@ -288,9 +324,8 @@ describe('a spot the booker just took a comedian off', () => {
     filled: new Map<string, number>(),
     pendingAuto: new Map<string, number>(),
     pendingManual: new Map<string, number>(),
-    now,
+    sentToday: new Map<string, number>(),
     settings,
-    rush: false,
   }
 
   it('sends nothing while it waits for the booker to choose', () => {
@@ -300,8 +335,7 @@ describe('a spot the booker just took a comedian off', () => {
 
   it('stays paused on the daily run too, days later', () => {
     const paused = spot('s1', { rebook_paused_at: now.toISOString() })
-    const later = new Date(now.getTime() + 3 * 24 * 60 * 60 * 1000)
-    expect(waveEntries({ ...base, now: later, requirements: [paused] })).toEqual([])
+    expect(waveEntries({ ...base, requirements: [{ ...paused, auto_started_at: '2026-10-17T08:00:00Z' }] })).toEqual([])
   })
 
   it('gets offers again on «Auto-book new», starting from day one', () => {

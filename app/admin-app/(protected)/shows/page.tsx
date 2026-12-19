@@ -1,3 +1,4 @@
+import { getAuthUser, getSessionProfile } from '@/lib/session'
 import Link from 'next/link'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { AdminHeader } from '@/components/admin/admin-header'
@@ -63,7 +64,14 @@ export default async function ShowsPage({
 
   // Alt automatikken ikke klarer alene, samlet øverst. Uten denne måtte
   // bookeren åpne hvert show for å se at et av dem står fast.
-  const attention = await loadBookingAttention(db, clubAccess.clubIds)
+  const user = await getAuthUser()
+  const profile = user && await getSessionProfile(user.id)
+  const [alerts, hidden] = await Promise.all([
+    loadBookingAttention(db, clubAccess.clubIds),
+    profile ? db.from('booker_notices').select('notice_key').eq('profile_id', profile.id).eq('dismissed', true) : { data: [] },
+  ])
+  const dismissed = new Set(hidden.data?.map(row => row.notice_key))
+  const attention = alerts.filter(alert => !dismissed.has(alert.id))
 
   const showIds = (allShows ?? []).map((show) => show.id)
   const [{ data: requirementRows }, { data: spotRows }, { data: offerRows }, { data: ticketRows }] = await Promise.all([
@@ -163,12 +171,19 @@ export default async function ShowsPage({
         title="Shows"
         description={`${shows?.length ?? 0} shows`}
         actions={
+          <div className="flex flex-wrap items-center gap-2">
+          {allShows?.length ? (
+            <Link href="/admin-app/shows/new#templates" className="rounded-lg border border-current px-3 py-1.5 text-sm font-medium">Duplicate past show</Link>
+          ) : (
+            <button disabled className="rounded-lg border px-3 py-1.5 text-sm opacity-40">Duplicate past show</button>
+          )}
           <Link
             href="/admin-app/shows/new"
             className="px-3 py-1.5 rounded-lg bg-[var(--ev-accent-fill)] shadow-md text-primary-foreground text-md font-semibold hover:bg-primary/90 transition-colors"
           >
             + New show
           </Link>
+          </div>
         }
       />
       <div className="p-6 space-y-4">
@@ -278,6 +293,7 @@ function ShowsTable({ rows }: { rows: ShowRow[] }) {
                   : '—'}
               </td>
               <td className="px-4 py-3 text-right">
+                <Link href={`/admin-app/shows/new?from=${show.id}`} className="mr-2 text-xs font-medium hover:underline">Duplicate</Link>
                 <DeleteShowDialog showId={show.id} showTitle={show.title} variant="text" />
               </td>
             </tr>

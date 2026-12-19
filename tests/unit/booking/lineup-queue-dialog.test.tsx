@@ -64,7 +64,6 @@ function spot(overrides: Partial<Extract<LineupQueue, { ok: true }>['spots'][num
 queue.value = {
   ok: true,
   show: { date: '2026-12-02', venue: 'Club', lineupDeadline: '2026-11-25', started: false },
-  rush: false,
   excluded: [],
   spots: [
     spot({ requirementId: 'host', position: 1, roleName: 'Host', queue: hostQueue }),

@@ -129,9 +129,7 @@ export function LockSpotButton({
 }
 
 /**
- * «Choose comedian manually» på Line up (Tom, ClickUp «Overview fane» og
- * «Line Up fane»). Før lå valget bare på Overview, og bookerne visste ikke
- * hvilken side de skulle jobbe på. Sender tilbudet med en gang, som før.
+ * Bookeren bekrefter et enkelt tilbud uten å starte booking for resten.
  */
 export function ChooseComedianButton({
   showId,
@@ -151,6 +149,7 @@ export function ChooseComedianButton({
   const [isPending, startTransition] = React.useTransition()
 
   function pick(artist: LineupArtist) {
+    if (!window.confirm(`Send a request to ${artist.stage_name ?? artist.full_name} for the ${roleName} spot now? The show will stay in Planning.`)) return
     setOpen(false)
     const fd = new FormData()
     fd.set('show_id', showId)
@@ -174,7 +173,7 @@ export function ChooseComedianButton({
           type="button"
           disabled={disabled || isPending}
           aria-label={`Choose a comedian for the ${roleName} spot`}
-          title="Choose comedian: send a request now"
+          title="Choose a comedian and confirm before sending"
           className="inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-lg border bg-background px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
         >
           <Send className="size-4" />

@@ -23,6 +23,7 @@ import {
 } from '@/components/ui/select'
 import {
   addRequirementAction,
+  cancelOfferAction,
   reorderRequirementsAction,
   updateRequirementAction,
   deleteRequirementAction,
@@ -50,6 +51,9 @@ type Requirement = {
   compensation_type: RequirementCompensationType | null
   compensation_amount: number | null
   compensation_percent: number | null
+  quantity?: number
+  confirmedNames?: string[]
+  pendingRequests?: { id: string; name: string }[]
   /** Låst av bookeren. Se migrasjon 108. */
   locked: boolean
 }
@@ -82,6 +86,7 @@ type CompensationIssue = {
 type Props = {
   showId: string
   showStatus: string
+  reviewLineup?: boolean
   showCurrency: string
   requirements: Requirement[]
   /**
@@ -384,6 +389,7 @@ function moveRequirementId(ids: string[], draggedId: string, targetId: string, e
 export function RequirementsTab({
   showId,
   showStatus,
+  reviewLineup,
   showCurrency,
   requirements,
   percentLimit,
@@ -797,6 +803,7 @@ export function RequirementsTab({
           {orderedRequirements.map((req, index) => {
             const state = reqStates[req.id] ?? stateFromRequirement(req)
             const saving = savingIds.has(req.id)
+            const reserved = (req.confirmedNames?.length ?? 0) + (req.pendingRequests?.length ?? 0)
             const issue = compensationIssue(orderedIds, reqStates, req.id, state, percentLimit)
             const activeDropTarget = dropTarget?.id === req.id ? dropTarget.edge : null
             const isPercent = state.compensation_type === 'percent'
@@ -892,6 +899,7 @@ export function RequirementsTab({
                         requirementId={req.id}
                         roleName={state.role_name}
                         artists={chooseArtists}
+                        disabled={saving || dirtyIds.has(req.id) || reserved >= (req.quantity ?? 1)}
                       />
                     )}
                     {canEdit && (
@@ -913,7 +921,7 @@ export function RequirementsTab({
                     <SpotIconButton
                       tone="danger"
                       onClick={() => handleDeleteRequirement(req.id, state.role_name)}
-                      disabled={isDeleting}
+                      disabled={isDeleting || reserved > 0}
                       aria-label={`Delete the ${state.role_name} spot`}
                       title="Delete spot"
                     >
@@ -921,6 +929,22 @@ export function RequirementsTab({
                     </SpotIconButton>
                   </div>
                 </div>
+
+                {!!req.confirmedNames?.length && (
+                  <p className="px-4 pb-3 text-sm sm:px-5">{req.confirmedNames.join(', ')} · Confirmed</p>
+                )}
+                {req.pendingRequests?.map(request => (
+                  <div key={request.id} className="flex items-center gap-3 px-4 pb-3 text-sm sm:px-5">
+                    <span>{request.name} · Awaiting reply</span>
+                    <form action={cancelOfferAction} onSubmit={event => {
+                      if (!window.confirm(`Withdraw the request to ${request.name}?`)) event.preventDefault()
+                    }}>
+                      <input type="hidden" name="show_id" value={showId} />
+                      <input type="hidden" name="offer_id" value={request.id} />
+                      <button type="submit" className="text-xs underline">Withdraw</button>
+                    </form>
+                  </div>
+                ))}
 
                 {/* ── Criteria ──
                     Én rad, som før — kortet skal ikke bli høyere. Etiketten
@@ -1073,6 +1097,7 @@ export function RequirementsTab({
       {/* ── Start booking, med forslaget før noe sendes ─────────────────── */}
       {requirements.length > 0 && ['draft', 'booking'].includes(showStatus) && (
         <StartBookingCard
+          reviewLineup={reviewLineup}
           showId={showId}
           canStartBooking={canStartBooking}
           bookingBlockers={bookingBlockers}

@@ -233,6 +233,7 @@ export function ShowBookingCard({
             >
               View details
             </Link>
+            <Link href={`/admin-app/shows/new?from=${show.id}`} className="mr-2 text-xs font-medium hover:underline">Duplicate</Link>
             <DeleteShowDialog showId={show.id} showTitle={show.title} variant="danger" />
           </div>
         )}

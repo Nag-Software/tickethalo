@@ -85,7 +85,7 @@ Systemet kunne sendt tilbud til alle med en gang. Da hadde plassen gått til den
 - **Dag 2:** to til, hvis plassen fortsatt er åpen.
 - **Og så videre,** til det er ti tilbud ute på plassen. Der stopper det.
 
-Sier noen nei, går tilbudet videre til neste i køen med en gang. Da står ikke plassen og venter til neste dag.
+Sier noen nei samme dag som tilbudet ble sendt, kan neste kvalifiserte komiker få et erstatningstilbud med en gang. Taket gjelder alle åpne tilbud på plassen, også manuelle. Dagskvoten nullstilles ved midnatt i Oslo.
 
 To ting styrer hvem som får tilbud på hvilken plass:
 
@@ -100,7 +100,7 @@ Nye tilbud går ut hver morgen, så de lander til frokost og ikke midt på natte
 
 - **Et tilbud varer i sju dager.** Svarer ingen, faller det bort, og plassen kan tilbys videre. Komikeren får en påminnelse på e-post når det er under to døgn igjen.
 - **Klubben har en lineup-frist,** som standard 14 dager før showet. Da skal lineupen være klar, slik at plakat og markedsføring rekker å bli ferdig.
-- **Nærmer fristen seg,** fra fem dager før, går alle ti tilbudene ut med en gang. Da er det viktigere å fylle plassen enn å vente på de beste.
+- **Nærmer fristen seg,** får bookeren et varsel om ledige plasser. Antallet tilbud følger fortsatt innstillingene.
 - **Etter fristen** kortes svartiden ned til to døgn, og ingen tilbud går ut senere enn dagen før showet.
 - **På selve showdagen** sender ikke systemet tilbud. Da er det bookeren som må ringe.
 
@@ -225,7 +225,7 @@ Alt dette er innstillinger, ikke kode. De kan endres uten en ny versjon av syste
 | Svarfrist | 7 dager |
 | Påminnelse før fristen | 48 timer |
 | Lineup-frist før showet | 14 dager (per klubb) |
-| Full utsendelse fra | 5 dager før lineup-fristen |
+| Varsel om ledige plasser fra | 5 dager før lineup-fristen |
 | Trekk per show i samme klubb | 10 poeng |
 | Periode for det trekket | 30 dager |
 | Kollisjon mellom to show | under 3 timer |

@@ -12,7 +12,7 @@ import {
   type SpotQueue,
   type WaveEntry,
 } from '@/lib/booking-rules'
-import { isRushMode, lineupDeadlineAt, offerExpiresAt, offerTarget } from '@/lib/booking-schedule'
+import { lineupDeadlineAt, offerExpiresAt, sentTodayBySpot } from '@/lib/booking-schedule'
 import { lineupDeadlineDaysFor, type BookingSettings } from '@/lib/booking-settings'
 import { loadBookingSettings } from '@/lib/booking-settings-store'
 import { DEFAULT_SKILL_LEVEL, effectiveSkillLevel, type SkillLevel } from '@/lib/artist-score'
@@ -488,10 +488,9 @@ type ShowPlan = {
   offers: Array<{ artist_id: string; show_requirement_id: string | null; status: string }>
   /** Ventende tilbud fra motoren per plass. */
   pendingAuto: ReadonlyMap<string, number>
+  pendingManual: ReadonlyMap<string, number>
   /** Hvem som står bekreftet på hver plass. */
   bookedByRequirement: ReadonlyMap<string, string[]>
-  rush: boolean
-  now: Date
   lineupDeadline: Date
 }
 
@@ -563,7 +562,6 @@ async function loadShowPlan(
 
   const deadlineDays = lineupDeadlineDaysFor(club, settings)
   const lineupDeadline = lineupDeadlineAt(show.date, deadlineDays)
-  const rush = isRushMode({ now, showDate: show.date, deadlineDays, settings })
 
   // På showdagen sender motoren ingenting. Da er det bookeren som må ringe.
   const expiresAt = offerExpiresAt({ now, showDate: show.date, lineupDeadline, settings })
@@ -587,9 +585,8 @@ async function loadShowPlan(
     // utløpte `sent` til `expired` i samme pass, og uten statusen her ble
     // artisten kandidat igjen sekunder senere og fikk showet tilbudt på nytt.
     admin.from('booking_offers')
-      .select('id, artist_id, show_requirement_id, status, source, expires_at')
-      .eq('show_id', showId)
-      .in('status', ['sent', 'accepted', 'declined', 'expired']),
+      .select('id, artist_id, show_requirement_id, status, source, expires_at, sent_at, auto_sent_requirement_id')
+      .eq('show_id', showId),
     admin.from('confirmed_spots')
       .select('artist_id, show_requirement_id, status, cancelled_at')
       .eq('show_id', showId),
@@ -612,11 +609,14 @@ async function loadShowPlan(
 
   // Forslaget skriver ikke, så det gjør i minnet det `expireStaleOffers` gjør i basen.
   const nowIso = now.toISOString()
-  const existingOffers = (offerRows ?? []).map((offer) =>
-    mode === 'preview' && offer.status === 'sent' && offer.expires_at && offer.expires_at < nowIso
-      ? { ...offer, status: 'expired' }
-      : offer,
-  )
+  const sentToday = sentTodayBySpot(offerRows ?? [], now)
+  const existingOffers = (offerRows ?? [])
+    .filter(offer => ['sent', 'accepted', 'declined', 'expired'].includes(offer.status))
+    .map((offer) =>
+      mode === 'preview' && offer.status === 'sent' && offer.expires_at && offer.expires_at < nowIso
+        ? { ...offer, status: 'expired' }
+        : offer,
+    )
 
   const excludedArtistIds = new Set((excludedArtists ?? []).map((row) => row.artist_id))
   const holderById = new Map(holders.map((candidate) => [candidate.id, candidate]))
@@ -694,7 +694,7 @@ async function loadShowPlan(
   const waveRequirements = mode === 'preview'
     ? requirements.map((req) => ({ ...req, locked: false }))
     : requirements
-  const entries = waveEntries({ requirements: waveRequirements, pool, involved, filled, pendingAuto, pendingManual, now, settings, rush, queues })
+  const entries = waveEntries({ requirements: waveRequirements, pool, involved, filled, pendingAuto, pendingManual, sentToday, settings, queues })
     .map((entry) => ({ ...entry, req: requirementById.get(entry.requirementId) ?? entry.req }))
   const held = mode === 'run' && Boolean(show.offers_hold_until && show.offers_hold_until > now.toISOString())
 
@@ -715,9 +715,8 @@ async function loadShowPlan(
       queues,
       offers: existingOffers,
       pendingAuto,
+      pendingManual,
       bookedByRequirement,
-      rush,
-      now,
       lineupDeadline,
     },
   }
@@ -733,17 +732,14 @@ async function loadShowPlan(
  *
  *  1. Utløpte tilbud merkes, og ubesvarte tilbud som ikke lenger holder mål
  *     trekkes (`pendingOffersToWithdraw`).
- *  2. Hver plass får et mål for hvor mange tilbud som skal stå ute i dag —
- *     to per ledig sete dag 1, fire dag 2, opp til ti (`offerTarget`).
- *     I hastemodus, nær lineup-fristen, gjelder taket med en gang.
+ *  2. Hver plass begrenses av dagens gjenstående kvote og taket på åpne tilbud.
  *  3. Plassen med færrest kandidater velger først (`orderByScarcity`), og
  *     tilbudene deles ut i runder, så én plass ikke tømmer listen.
  *  4. Innenfor plassen følges bookerens kø fra «Review your line-up», og
  *     resten står i poengrekkefølge (`spotOrder`).
  *
  * Funksjonen kan kalles så ofte den vil — etter hvert svar, hver morgen,
- * når bookeren endrer noe. Målet gjør at ingen får flere tilbud enn bølgen
- * tilsier.
+ * når bookeren endrer noe. Databasen håndhever også grensene ved samtidige kjøringer.
  *
  * Tilbud bookeren sendte selv (`source: 'manual'`) holder setet: motoren
  * trekker dem ikke fordi komikeren ikke matcher plassen, og sender ikke
@@ -880,7 +876,7 @@ export type LineupQueueSpot = {
    * `paused`: en komiker er tatt ut, og bookeren har ikke valgt ennå.
    */
   /** `not_started`: automatikken er ikke startet på plassen (se `unstartedSpots`). */
-  note: 'paused' | 'filled' | 'not_started' | null
+  note: 'paused' | 'limited' | 'filled' | 'not_started' | null
   /**
    * Bookeren har låst plassen. Køen regnes likevel (`nowCount` som om den var
    * åpen), så dialogen kan låse den opp og vise hvem som får tilbud.
@@ -903,8 +899,6 @@ export type LineupQueue =
   | {
     ok: true
     show: { date: string; venue: string | null; lineupDeadline: string; started: boolean }
-    /** Nær lineup-fristen: alle tilbudene går ut på en gang. */
-    rush: boolean
     spots: LineupQueueSpot[]
     /**
      * Tatt av showet («Remove from show», eller fjernet fra lineupen før).
@@ -917,8 +911,6 @@ export type LineupQueue =
 
 /** Hvor mange komikere køen viser per plass. Resten ligger under «Add comedian». */
 const MAX_QUEUE_PER_SPOT = 40
-
-const DAY_MS = 24 * 60 * 60 * 1000
 
 function initialsOf(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean)
@@ -975,8 +967,6 @@ export async function getLineupQueue(
     return { artistId, name, initials: initialsOf(name), imageUrl: row?.profile_image_url ?? null, skillLevel: DEFAULT_SKILL_LEVEL, lastClubBookingDate: null }
   }
 
-  const tomorrow = new Date(plan.now.getTime() + DAY_MS)
-
   // De som er tatt av showet, regnes med i køene her. Dialogen skjuler dem,
   // og kan vise dem igjen om bookeren angrer. De som har et tilbud eller en
   // plass på showet, er fortsatt ute.
@@ -1004,20 +994,11 @@ export async function getLineupQueue(
     }
     for (const artistId of plan.bookedByRequirement.get(req.id) ?? []) states.set(artistId, 'booked')
 
-    let nowCount = 0
-    let tomorrowCount = 0
-    if (entry) {
-      nowCount = entry.maxNewOffers
-      const today = offerTarget({ autoStartedAt: req.auto_started_at, now: plan.now, settings: plan.settings, rush: plan.rush })
-      const next = offerTarget({ autoStartedAt: req.auto_started_at, now: tomorrow, settings: plan.settings, rush: plan.rush })
-      tomorrowCount = Math.max(0, (next - today) * entry.slotsNeeded)
-    }
-
-    // Seter som er tatt: bekreftede og tilbud som venter. En plass som er
-    // tilbudt for hånd, har ikke stempel med vilje — den er tatt, ikke
-    // «ikke startet».
-    const taken = (plan.bookedByRequirement.get(req.id)?.length ?? 0)
-      + plan.offers.filter((offer) => offer.show_requirement_id === req.id && offer.status === 'sent').length
+    const nowCount = entry?.maxNewOffers ?? 0
+    const pending = (plan.pendingAuto.get(req.id) ?? 0) + (plan.pendingManual.get(req.id) ?? 0)
+    const tomorrowCount = entry
+      ? Math.max(0, Math.min(plan.settings.offers_per_day, plan.settings.offers_per_slot - pending - nowCount))
+      : 0
 
     return {
       requirementId: req.id,
@@ -1033,9 +1014,9 @@ export async function getLineupQueue(
         ? 'paused'
         : entry
           ? null
-          : req.auto_started_at || taken >= Math.max(1, req.quantity)
+          : (plan.bookedByRequirement.get(req.id)?.length ?? 0) + (plan.pendingManual.get(req.id) ?? 0) >= req.quantity
             ? 'filled'
-            : 'not_started',
+            : req.auto_started_at ? 'limited' : 'not_started',
       slotsNeeded: entry?.slotsNeeded ?? 0,
       nowCount,
       tomorrowCount,
@@ -1057,7 +1038,6 @@ export async function getLineupQueue(
       lineupDeadline: plan.lineupDeadline.toISOString(),
       started: ENGINE_STATUSES.includes(plan.show.status as (typeof ENGINE_STATUSES)[number]),
     },
-    rush: plan.rush,
     spots,
     excluded: [...plan.excludedArtistIds]
       .filter((id) => !plan.offers.some((offer) => offer.artist_id === id && ['sent', 'accepted'].includes(offer.status)))

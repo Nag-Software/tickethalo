@@ -1,5 +1,5 @@
 import { effectiveSkillLevel, rankingScore, type SkillLevel } from '@/lib/artist-score'
-import { candidatePoints, rankCandidates, requirementBlocker, spotOrder, type HardRequirement } from '@/lib/booking-rules'
+import { candidatePoints, offerQuota, rankCandidates, requirementBlocker, spotOrder, type HardRequirement } from '@/lib/booking-rules'
 import type { BookingSettings } from '@/lib/booking-settings'
 import { isConflicted, poolExclusion, rotationFacts, type PoolComedian, type PoolShow } from '@/lib/booking-pool'
 
@@ -178,18 +178,16 @@ export function simulateSpot(pool: PoolComedian[], show: PoolShow, spot: SimSpot
 
 /**
  * Hvem som får tilbud dag for dag på én plass, hvis ingen svarer.
- *
- * Samme mål som `offerTarget`: `tilbud per dag × dag` per ledig sete, med
- * taket `offers_per_slot`. Nærmer lineup-fristen seg (hastemodus), går hele
- * taket ut med en gang — det vises ikke her.
  */
 export function offerWaves(order: string[], quantity: number, settings: BookingSettings, maxDays = 10) {
   const seats = Math.max(1, quantity)
   const waves: SpotSimulation['waves'] = []
   let sent = 0
   for (let day = 1; day <= maxDays; day++) {
-    const target = Math.min(settings.offers_per_slot, settings.offers_per_day * day) * seats
-    const out = Math.min(order.length, target)
+    const { maxNewOffers } = offerQuota({
+      quantity: seats, filled: 0, pendingAuto: sent, pendingManual: 0, sentToday: 0, settings,
+    })
+    const out = Math.min(order.length, sent + maxNewOffers)
     if (out <= sent) break
     waves.push({ day, offersOut: out, newIds: order.slice(sent, out) })
     sent = out

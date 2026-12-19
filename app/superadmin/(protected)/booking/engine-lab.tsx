@@ -246,7 +246,7 @@ export function EngineLab({
           <Arrow />
           <Stage icon={Trophy} label="Ranked by points" value={result ? (result.ranked[0] ? nameOf(result.ranked[0].comedian) : 'Nobody') : '—'} hint="First in the queue" />
           <Arrow />
-          <Stage icon={Waves} label="Offers on day 1" value={result ? day1 : '—'} hint={`${settings.offers_per_day} per seat a day, cap ${settings.offers_per_slot}`} />
+          <Stage icon={Waves} label="Offers on day 1" value={result ? day1 : '—'} hint={`${settings.offers_per_day} per spot a day, cap ${settings.offers_per_slot}`} />
         </div>
       </section>
 
@@ -391,6 +391,12 @@ export function EngineLab({
               <Slider settingKey="offers_per_day" settings={settings} baseline={baseline} issue={issues.offers_per_day} onChange={setValue} />
               <Slider settingKey="offers_per_slot" settings={settings} baseline={baseline} issue={issues.offers_per_slot} onChange={setValue} />
             </div>
+            <p className="mt-3 text-xs leading-relaxed text-muted-foreground">
+              If a comedian declines on the day the offer was sent, the next eligible comedian can
+              get a replacement offer immediately. For example, with 1 new offer per day, a decline
+              this morning allows another offer today. The open offer limit always applies, even
+              close to the lineup deadline.
+            </p>
           </section>
 
           {GROUPS.map((group) => (
@@ -556,7 +562,7 @@ function QueueView({ result, settings }: { result: NonNullable<ReturnType<typeof
               Day {wave.day}: {wave.offersOut} out
             </span>
           ))}
-          <span className="px-1 py-1 text-[11px] text-muted-foreground">if nobody answers · all at once in rush mode</span>
+          <span className="px-1 py-1 text-[11px] text-muted-foreground">if nobody answers</span>
         </div>
       )}
 

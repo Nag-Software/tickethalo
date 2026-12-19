@@ -30,6 +30,7 @@ on:
         options:
           - booking
           - booking-release
+          - booker-notices
           - lineup-reminders
           - stripe-fees
           - generate-settlements
@@ -83,6 +84,20 @@ jobs:
           curl --fail --show-error --silent \
             --header "Authorization: Bearer ${CRON_SECRET}" \
             "${APP_URL}/api/cron/booking-release"
+
+  booker-notices:
+    if: github.event.schedule == '*/5 * * * *' || inputs.job == 'booker-notices'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Send dashboard alerts and line-up review reminders
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          APP_URL="${APP_URL%/}"
+          curl --fail --show-error --silent \
+            --header "Authorization: Bearer ${CRON_SECRET}" \
+            "${APP_URL}/api/cron/booker-notices"
 
   lineup-reminders:
     # Samme morgen som bookingen, men egen jobb: feiler den ene, går den andre.

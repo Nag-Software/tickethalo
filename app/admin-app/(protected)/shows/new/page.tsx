@@ -1,3 +1,5 @@
+import { ShowRepeat } from '@/components/admin/show-repeat'
+import { PendingButton } from '@/components/pending-button'
 import Image from 'next/image'
 import { AdminHeader } from '@/components/admin/admin-header'
 import { ToastActionForm } from '@/components/toast-action-form'
@@ -60,7 +62,7 @@ export default async function NewShowPage({
       return (
         <div>
           <AdminHeader
-            title="New event from template"
+            title="Duplicate show"
             description={`Cloning: ${template.title}`}
             actions={
               <Link href="/admin-app/shows/new" className="text-xs text-muted-foreground hover:text-foreground transition-colors">
@@ -78,15 +80,15 @@ export default async function NewShowPage({
                   <h2 className="font-semibold text-sm">Event details</h2>
                   <p className="text-sm text-muted-foreground">Adjust the name, date and practical details before the event is created.</p>
                 </div>
-                <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <div className="grid grid-cols-1 gap-4 ">
                   <Field name="title" label="Title *" required defaultValue={template.title} />
-                  <Field name="slug" label="Slug *" required placeholder={`${template.slug}-2`} />
                 </div>
                 <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-3">
                   <Field name="date" label="Date *" type="date" required />
                   <Field name="start_time" label="Start" type="time" defaultValue={(template.start_time ?? '').slice(0, 5)} />
                   <Field name="end_time" label="End" type="time" defaultValue={(template.end_time ?? '').slice(0, 5)} />
                 </div>
+                <ShowRepeat />
                 <div className="mt-4 grid grid-cols-1 gap-4 md:grid-cols-2">
                   {/* Malen tar med seg stedet, lenken til My club inkludert. */}
                   <VenuePicker
@@ -116,10 +118,10 @@ export default async function NewShowPage({
                 </div>
               </div>
 
-              <button type="submit"
+              <PendingButton pendingLabel="Creating…" type="submit"
                 className="w-full rounded-xl bg-primary px-4 py-3.5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90">
-                Book event →
-              </button>
+                Create show
+              </PendingButton>
             </ToastActionForm>
           </div>
         </div>
@@ -134,7 +136,7 @@ export default async function NewShowPage({
     .select('id, title, date, start_time, venue_address, venue_name, poster_url')
     .is('deleted_at', null)
     .order('date', { ascending: false })
-    .limit(5)
+    .limit(200)
 
   if (clubAccess.clubIds.length === 0) {
     showsQuery = showsQuery.eq('id', '00000000-0000-0000-0000-000000000000')
@@ -163,15 +165,15 @@ export default async function NewShowPage({
             <p className="text-sm text-muted-foreground">Start from scratch with the essentials first.</p>
           </div>
           <ToastActionForm action={createShowAction} className="space-y-4">
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-4 ">
               <Field name="title" label="Title *" required />
-              <Field name="slug" label="Slug *" required placeholder="my-show-2026" />
             </div>
             <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               <Field name="date" label="Date *" type="date" required />
               <Field name="start_time" label="Start" type="time" />
               <Field name="end_time" label="End" type="time" />
             </div>
+            <ShowRepeat />
             <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
               <VenuePicker locations={locations} />
             </div>
@@ -187,19 +189,19 @@ export default async function NewShowPage({
                 </select>
               </div>
             </div>
-            <button type="submit"
+            <PendingButton pendingLabel="Creating…" type="submit"
               className="rounded-xl bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground transition-colors hover:bg-primary/90">
               Create show
-            </button>
+            </PendingButton>
           </ToastActionForm>
         </div>
 
         {/* Template picker */}
         {(shows ?? []).length > 0 && (
-          <div className="rounded-2xl border bg-card p-5 shadow-sm md:p-6">
+          <div id="templates" className="scroll-mt-20 rounded-2xl border bg-card p-5 shadow-sm md:p-6">
             <div className="mb-5 space-y-1">
               <h2 className="font-semibold text-sm">Clone an existing show</h2>
-              <p className="text-sm text-muted-foreground">Use one of the last 5 shows as a starting point to save time.</p>
+              <p className="text-sm text-muted-foreground">Use an existing show as a starting point to save time.</p>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
               {(shows ?? []).map(s => (

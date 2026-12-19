@@ -172,7 +172,7 @@ export async function stopSalesBeforeDeletion(showId: string, actorId: string | 
   const salesStopped = await closeTicketSales(showId, actorId)
 
   try {
-    const { failed } = await expireOpenCheckoutSessions(showId)
+    const { failed } = await expireOpenCheckoutSessions(showId, Date.now() + 12000)
     if (failed > 0) {
       console.error(
         `[ShowSales] Deleting show ${showId}: ${failed} open checkout sessions could not be expired. ` +
@@ -202,16 +202,20 @@ export async function stopSalesBeforeDeletion(showId: string, actorId: string | 
  * Kaster `CheckoutSessionExpiryError` når listen ikke kan hentes. `failed` er
  * sesjoner som fortsatt var åpne da Stripe avviste utløpet.
  */
-export async function expireOpenCheckoutSessions(showId: string): Promise<{ expired: number; failed: number }> {
+export async function expireOpenCheckoutSessions(showId: string, deadline?: number): Promise<{ expired: number; failed: number }> {
   const stripeAccount = await stripeAccountForShow(showId)
   // Uten Connect-konto har klubben aldri kunnet åpne en sesjon.
   if (!stripeAccount) return { expired: 0, failed: 0 }
 
   // Listen samles først og sesjonene utløper etterpå. Å utløpe underveis
   // ville endret settet `status: 'open'` som pagineringen går gjennom.
+  const options = () => deadline
+    ? { stripeAccount, timeout: Math.max(1, Math.min(4000, deadline - Date.now())), maxNetworkRetries: 0 }
+    : { stripeAccount }
   const sessionIds: string[] = []
   try {
-    for await (const session of stripe.checkout.sessions.list({ status: 'open', limit: 100 }, { stripeAccount })) {
+    for await (const session of stripe.checkout.sessions.list({ status: 'open', limit: 100 }, options())) {
+      if (deadline && Date.now() >= deadline) throw new Error('Checkout lookup timed out.')
       if (session.metadata?.show_id === showId) sessionIds.push(session.id)
     }
   } catch (error) {
@@ -227,8 +231,12 @@ export async function expireOpenCheckoutSessions(showId: string): Promise<{ expi
   let expired = 0
   let failed = 0
   for (const sessionId of sessionIds) {
+    if (deadline && Date.now() >= deadline) {
+      failed = sessionIds.length - expired
+      break
+    }
     try {
-      await stripe.checkout.sessions.expire(sessionId, {}, { stripeAccount })
+      await stripe.checkout.sessions.expire(sessionId, {}, options())
       expired += 1
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
@@ -236,7 +244,7 @@ export async function expireOpenCheckoutSessions(showId: string): Promise<{ expi
       // Det er ikke en feil ved stengingen. Alt annet (nettverk, 429, 5xx
       // etter SDK-ets egne forsøk) betyr at kjøpet fortsatt kan fullføres, og
       // det skal telles — ikke bare logges.
-      if (await isNoLongerOpen(sessionId, stripeAccount)) {
+      if (!deadline && await isNoLongerOpen(sessionId, stripeAccount)) {
         console.warn(`[ShowSales] Checkout session ${sessionId} for show ${showId} was no longer open: ${message}`)
       } else {
         failed += 1

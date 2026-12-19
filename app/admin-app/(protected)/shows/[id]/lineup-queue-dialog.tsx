@@ -365,7 +365,7 @@ export function LineupQueueDialog({ showId, open, onOpenChange, mode, canStartBo
                 : 'Loading the queue…'}
             </DialogDescription>
           </div>
-          <QueueHelp rush={data?.rush ?? false} started={data?.show.started ?? false} />
+          <QueueHelp started={data?.show.started ?? false} />
           <Button
             type="button"
             variant="ghost"
@@ -420,6 +420,8 @@ export function LineupQueueDialog({ showId, open, onOpenChange, mode, canStartBo
                             ? 'Locked'
                             : spot.note === 'paused'
                             ? 'Paused'
+                            : spot.note === 'limited'
+                            ? 'Offer limit reached'
                             : spot.note === 'filled'
                             ? 'Filled'
                             : spot.note === 'not_started'
@@ -443,7 +445,6 @@ export function LineupQueueDialog({ showId, open, onOpenChange, mode, canStartBo
                   backups={backups.get(selected.requirementId) ?? []}
                   locked={Boolean(locks[selected.requirementId])}
                   canLock={savedSpots.some((spot) => spot.requirementId === selected.requirementId)}
-                  rush={data.rush}
                   started={data.show.started}
                   today={today}
                   disabled={busy}
@@ -500,7 +501,7 @@ export function LineupQueueDialog({ showId, open, onOpenChange, mode, canStartBo
  * ett klikk unna. Garantien om én plass per komiker står ikke her, men
  * framme i båndet øverst — den skal ses uten å lete.
  */
-function QueueHelp({ rush, started }: { rush: boolean; started: boolean }) {
+function QueueHelp({ started }: { started: boolean }) {
   return (
     <Popover>
       <PopoverTrigger asChild>
@@ -515,9 +516,7 @@ function QueueHelp({ rush, started }: { rush: boolean; started: boolean }) {
           <div>
             <p className="font-semibold">Who gets asked first</p>
             <p className="text-muted-foreground">
-              {rush
-                ? `Drag to set the order. The line-up deadline is close, so the top of each queue gets offers at once when you ${started ? 'save' : 'start'}.`
-                : `Drag to set the order. The top of each queue gets offers when you ${started ? 'save' : 'start'}. If none of them accept, the next ones get an offer the next morning, until the spot is filled. No one gets offers for two spots on the same show.`}
+              Drag to set the order. The top of each queue gets offers when you {started ? 'save' : 'start'}. The next comedians are asked as capacity opens up. No one gets offers for two spots on the same show.
             </p>
           </div>
         </div>
@@ -564,16 +563,14 @@ function firstInLine(spot: LineupQueueSpot, rows: QueueComedian[], offeredFor: R
 
 type Group = 'now' | 'backup'
 
-function groupText(group: Group, started: boolean, rush: boolean, plain: boolean) {
+function groupText(group: Group, started: boolean, plain: boolean) {
   if (group === 'now') {
     return started
       ? 'These comedians get an offer when you save. The first to accept is booked.'
       : 'These comedians get an offer. The first to accept is booked.'
   }
   if (plain) return 'Asked in this order'
-  return rush
-    ? 'If someone says no, these are asked next.'
-    : 'If none of the above accept by tomorrow, these are asked next.'
+  return 'If none of the above accept by tomorrow, these are asked next.'
 }
 
 function SpotQueue({
@@ -585,7 +582,6 @@ function SpotQueue({
   backups,
   locked,
   canLock,
-  rush,
   started,
   today,
   disabled,
@@ -606,7 +602,6 @@ function SpotQueue({
   locked: boolean
   /** Plassen er med i det som lagres, så låsen kan endres her. */
   canLock: boolean
-  rush: boolean
   started: boolean
   today: Date
   disabled: boolean
@@ -636,7 +631,7 @@ function SpotQueue({
   // Uten tilbud nå (pauset plass, eller plassen har nådd taket) lover vi
   // ingenting om hvem som spørres når: lista er bare køens rekkefølge.
   // Det samme når plassen har nådd taket: ingen ny runde i morgen.
-  const plain = spot.nowCount === 0 || (!rush && spot.tomorrowCount === 0)
+  const plain = spot.nowCount === 0 || spot.tomorrowCount === 0
   const backupSet = new Set(backups)
   const items: Array<{ row: QueueComedian; index: number; group: Group }> = []
   rows.forEach((row, index) => {
@@ -701,6 +696,10 @@ function SpotQueue({
         <p className="rounded-xl bg-muted/40 px-3 py-3 text-sm text-muted-foreground">
           Auto-booking has not started on this spot, so no offers go out. Start it from Fill the remaining spots in the line-up.
         </p>
+      ) : spot.note === 'limited' ? (
+        <p className="rounded-xl bg-muted/40 px-3 py-3 text-sm text-muted-foreground">
+          The daily or open offer limit has been reached. The queue resumes when both limits allow it.
+        </p>
       ) : spot.note === 'filled' ? (
         <p className="rounded-xl bg-muted/40 px-3 py-3 text-sm text-muted-foreground">
           This spot is filled, or every seat has an offer waiting for an answer.
@@ -732,7 +731,7 @@ function SpotQueue({
               <React.Fragment key={row.artistId}>
                 {heading && (
                   <li aria-hidden className={cn('pt-1.5 text-[13px] text-muted-foreground', heading === 'now' && 'font-medium text-foreground')}>
-                    {groupText(heading, started, rush, plain)}
+                    {groupText(heading, started, plain)}
                   </li>
                 )}
                 <li
@@ -980,12 +979,14 @@ const EXPLANATION =
  */
 export function StartBookingCard({
   showId,
+  reviewLineup = false,
   canStartBooking,
   bookingBlockers,
   remaining,
   spotIds,
 }: {
   showId: string
+  reviewLineup?: boolean
   canStartBooking: boolean
   bookingBlockers: string[]
   /** Antall plasser forslaget gjelder når showet alt er i booking. */
@@ -993,7 +994,7 @@ export function StartBookingCard({
   /** Plassene som startes. Utelatt = alle (utkast). */
   spotIds?: string[]
 }) {
-  const [open, setOpen] = React.useState(false)
+  const [open, setOpen] = React.useState(reviewLineup)
 
   return (
     <LineupCallout

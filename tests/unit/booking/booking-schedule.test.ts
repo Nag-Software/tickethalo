@@ -2,10 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   dateMinusDays,
   daysBetween,
-  isRushMode,
   lineupDeadlineAt,
   offerExpiresAt,
-  offerTarget,
+  sentTodayBySpot,
   osloDateString,
   shouldRemind,
 } from '@/lib/booking-schedule'
@@ -19,10 +18,6 @@ const deadline = lineupDeadlineAt(SHOW_DATE, 14)
 
 function at(iso: string) {
   return new Date(iso)
-}
-
-function rush(now: string) {
-  return isRushMode({ now: at(now), showDate: SHOW_DATE, deadlineDays: 14, settings })
 }
 
 describe('dager', () => {
@@ -45,29 +40,19 @@ describe('dager', () => {
   })
 })
 
-describe('bølgen', () => {
-  const started = '2026-02-01T07:00:00Z'
-
-  it('sender to per sete den første dagen', () => {
-    expect(offerTarget({ autoStartedAt: started, now: at('2026-02-01T09:00:00Z'), settings, rush: false })).toBe(2)
-  })
-
-  it('trapper opp med to hver morgen', () => {
-    expect(offerTarget({ autoStartedAt: started, now: at('2026-02-02T06:00:00Z'), settings, rush: false })).toBe(4)
-    expect(offerTarget({ autoStartedAt: started, now: at('2026-02-03T06:00:00Z'), settings, rush: false })).toBe(6)
-  })
-
-  it('stopper på taket', () => {
-    expect(offerTarget({ autoStartedAt: started, now: at('2026-02-20T06:00:00Z'), settings, rush: false })).toBe(10)
-  })
-
-  it('sender alt med en gang i hastemodus', () => {
-    expect(offerTarget({ autoStartedAt: started, now: at('2026-02-01T09:00:00Z'), settings, rush: true })).toBe(10)
-  })
-
-  it('rører ikke en plass automatikken ikke er startet på', () => {
-    expect(offerTarget({ autoStartedAt: null, now: at('2026-02-01T09:00:00Z'), settings, rush: false })).toBe(0)
-    expect(offerTarget({ autoStartedAt: null, now: at('2026-02-01T09:00:00Z'), settings, rush: true })).toBe(0)
+describe('daily automatic sends', () => {
+  it.each([
+    ['2026-03-29T21:59:59Z', '2026-03-29T22:00:00Z'],
+    ['2026-10-25T22:59:59Z', '2026-10-25T23:00:00Z'],
+  ])('resets at Oslo midnight, including DST transitions (%s)', (before, midnight) => {
+    const counts = sentTodayBySpot([
+      { status: 'sent', auto_sent_requirement_id: 'a', sent_at: before },
+      { status: 'sent', auto_sent_requirement_id: 'a', sent_at: midnight },
+      { status: 'sent', auto_sent_requirement_id: 'a', sent_at: midnight },
+      { status: 'sent', auto_sent_requirement_id: 'b', sent_at: midnight },
+      { status: 'sent', auto_sent_requirement_id: null, sent_at: midnight },
+    ], at(midnight))
+    expect([...counts]).toEqual([['a', 2], ['b', 1]])
   })
 })
 
@@ -83,23 +68,6 @@ describe('lineup-fristen', () => {
     expect(lineupDeadlineAt(SHOW_DATE, 14).toISOString()).toBe('2026-02-27T22:59:59.000Z')
     // Sommertid: to timer foran.
     expect(lineupDeadlineAt('2026-07-31', 14).toISOString()).toBe('2026-07-17T21:59:59.000Z')
-  })
-
-  it('slår på hastemodus fem dager før fristen', () => {
-    expect(rush('2026-02-21T09:00:00Z')).toBe(false)
-    expect(rush('2026-02-23T09:00:00Z')).toBe(true)
-  })
-
-  // Fristen er 27. februar, så dag fem er den 22. Trakk vi fem døgn fra selve
-  // fristen — midnatt — begynte hastemodus først 22:59 den dagen, og
-  // morgenkjøringen gikk fortsatt i normal takt. Én av fem dager tapt.
-  it('rekker morgenkjøringen på dag fem', () => {
-    expect(rush('2026-02-22T06:00:00Z')).toBe(true)
-    expect(rush('2026-02-21T23:30:00Z')).toBe(true) // = 22. februar i Oslo
-  })
-
-  it('blir stående i hastemodus etter fristen', () => {
-    expect(rush('2026-03-05T09:00:00Z')).toBe(true)
   })
 })
 

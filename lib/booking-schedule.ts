@@ -53,8 +53,7 @@ function osloOffsetMs(at: Date): number {
  * Slutten av dagen — i norsk tid.
  *
  * Sto det `T23:59:59Z`, var «slutten av 27. februar» i virkeligheten 00:59
- * den 28. i Oslo. Det flyttet lineup-fristen en dag ut, lot hastemodus
- * starte et døgn for sent, og gjorde at et tilbud som aldri skulle leve inn
+ * den 28. i Oslo. Det flyttet lineup-fristen en dag ut, og gjorde at et tilbud som aldri skulle leve inn
  * i showdagen kunne besvares på morgenen samme dag.
  */
 export function osloEndOfDay(date: string): number {
@@ -112,62 +111,19 @@ export function lineupDeadlineAt(showDate: string, deadlineDays: number): Date {
   return new Date(osloEndOfDay(dateMinusDays(showDate, deadlineDays)))
 }
 
-/**
- * Hastemodus: fra `rush_days` før lineup-fristen, og alltid etter den.
- *
- * Da slutter motoren å trappe opp. Nå er det viktigere at plassen blir
- * fylt enn at den beste får den først.
- *
- * Regnes på datoer, ikke på tidspunkt. Trakk vi fem døgn fra selve fristen
- * — som er ved midnatt — begynte hastemodus først i den siste timen av dag
- * fem, og morgenkjøringen den dagen gikk fortsatt i normal takt. «Fra fem
- * dager før» mistet dermed den første av de fem dagene, akkurat når det
- * hastet mest.
- */
-export function isRushMode({
-  now,
-  showDate,
-  deadlineDays,
-  settings,
-}: {
-  now: Date
-  showDate: string
-  deadlineDays: number
-  settings: BookingSettings
-}): boolean {
-  return osloDateString(now) >= dateMinusDays(showDate, deadlineDays + settings.rush_days)
-}
-
-/**
- * Hvor mange tilbud fra motoren som skal stå ute på ett ledig sete nå.
- *
- * Dag 1 er dagen automatikken begynte på plassen. Målet er `2 × dag`, med
- * taket på 10 — og hele taket med en gang i hastemodus.
- *
- * At det er et *mål* og ikke «send så mange nå», er poenget: kjøringen kan
- * skje så ofte den vil, etter hvert nei og hver morgen, uten at noen får
- * flere tilbud enn bølgen tilsier.
- */
-export function offerTarget({
-  autoStartedAt,
-  now,
-  settings,
-  rush,
-}: {
-  autoStartedAt: string | null
-  now: Date
-  settings: BookingSettings
-  rush: boolean
-}): number {
-  // Motoren jobber bare på plasser den har fått beskjed om å jobbe på.
-  if (!autoStartedAt) return 0
-  if (rush) return settings.offers_per_slot
-
-  const started = Date.parse(autoStartedAt)
-  if (Number.isNaN(started)) return settings.offers_per_day
-
-  const day = Math.max(1, daysBetween(osloDateString(new Date(started)), osloDateString(now)) + 1)
-  return Math.min(settings.offers_per_slot, settings.offers_per_day * day)
+// Et nei frigjør dagens kvote. Flytting, utløp og tilbaketrekking gjør det ikke.
+export function sentTodayBySpot(
+  offers: readonly { auto_sent_requirement_id: string | null; sent_at: string | null; status: string }[],
+  now: Date,
+) {
+  const today = osloDateString(now)
+  const counts = new Map<string, number>()
+  for (const offer of offers) {
+    const id = offer.auto_sent_requirement_id
+    if (!id || offer.status === 'declined' || !offer.sent_at || osloDateString(new Date(offer.sent_at)) !== today) continue
+    counts.set(id, (counts.get(id) ?? 0) + 1)
+  }
+  return counts
 }
 
 /**

@@ -42,10 +42,10 @@ export default async function ShowDetailPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ tab?: ShowTab }>
+  searchParams: Promise<{ tab?: ShowTab; manage?: string; review?: string }>
 }) {
   const { id } = await params
-  const { tab = 'overview' } = await searchParams
+  const { tab = 'overview', manage, review } = await searchParams
   const { club_id: showClubId } = await assertShowAccess(id)
   const db = createAdminClient()
   const shouldLoadTickets = tab === 'tickets'
@@ -415,6 +415,7 @@ export default async function ShowDetailPage({
             </Link>
             {/* På mobil ligger «Delete show» i Tickets-fanen; her tar den plassen fra tittelen. */}
             <span className="hidden sm:contents">
+              <Link href={`/admin-app/shows/new?from=${show.id}`} className="mr-2 text-xs font-medium hover:underline">Duplicate</Link>
               <DeleteShowDialog showId={show.id} showTitle={show.title} />
             </span>
           </div>
@@ -444,11 +445,17 @@ export default async function ShowDetailPage({
           <LineupReviewPanel showId={show.id} spots={reviewRows} />
         )}
 
+        {tab === 'lineup' && show.status === 'draft' && activeLineup.length > 0 && (
+          <Link
+            className="text-sm underline"
+            href={`/admin-app/shows/${show.id}?tab=lineup${manage === 'confirmed' ? '' : '&manage=confirmed'}`}
+          >
+            {manage === 'confirmed' ? 'Back to planning' : 'Manage confirmed comedians'}
+          </Link>
+        )}
+
         {tab === 'lineup' && (
-          // Planleggingsvisningen viser ikke bookede komikere. Et show som er
-          // satt tilbake til planlegging med noen booket, vises derfor i
-          // booking-visningen — se `moveShowToPlanningAction`.
-          show.status === 'draft' && !(lineup ?? []).some((spot) => ['confirmed', 'completed', 'paid'].includes(spot.status))
+          show.status === 'draft' && !(manage === 'confirmed' && activeLineup.length > 0)
             ? <RequirementsTab
                 key={(requirements ?? []).map((r) => [
                   r.id,
@@ -464,6 +471,7 @@ export default async function ShowDetailPage({
                   r.locked ? 'locked' : '',
                 ].join(':')).join('|')}
                 showId={show.id}
+                reviewLineup={review === '1'}
                 showStatus={show.status}
                 showCurrency={show.currency}
                 requirements={(requirements ?? []).map((r) => ({
@@ -478,6 +486,16 @@ export default async function ShowDetailPage({
                   compensation_amount: r.compensation_amount ?? null,
                   compensation_percent: r.compensation_percent ?? null,
                   locked: r.locked ?? false,
+                  quantity: r.quantity,
+                  confirmedNames: activeLineup
+                    .filter(spot => spot.show_requirement_id === r.id)
+                    .map(spot => artistMap[spot.artist_id]?.stage_name ?? artistMap[spot.artist_id]?.full_name ?? 'Comedian'),
+                  pendingRequests: (offers ?? [])
+                    .filter(o => o.show_requirement_id === r.id && o.status === 'sent')
+                    .map(o => ({
+                      id: o.id,
+                      name: artistMap[o.artist_id]?.stage_name ?? artistMap[o.artist_id]?.full_name ?? 'Comedian',
+                    })),
                 }))}
                 percentLimit={percentLimit}
                 matchCounts={requirementMatchCounts}

@@ -278,42 +278,24 @@ describe('pending offers the engine withdraws', () => {
 })
 
 describe('offer quota per spot', () => {
-  it('fills an open seat up to the wave target', () => {
-    expect(offerQuota({ quantity: 1, filled: 0, pendingAuto: 0, pendingManual: 0, target: 2 }))
-      .toEqual({ slotsNeeded: 1, currentPendingOffers: 0, maxNewOffers: 2 })
-  })
-
-  it('only tops up to the target, however often it runs', () => {
-    expect(offerQuota({ quantity: 1, filled: 0, pendingAuto: 2, pendingManual: 0, target: 2 }))
-      .toEqual({ slotsNeeded: 1, currentPendingOffers: 2, maxNewOffers: 0 })
-
-    expect(offerQuota({ quantity: 1, filled: 0, pendingAuto: 2, pendingManual: 0, target: 4 }))
-      .toEqual({ slotsNeeded: 1, currentPendingOffers: 2, maxNewOffers: 2 })
-  })
-
-  it('sends nothing on a filled spot', () => {
-    expect(offerQuota({ quantity: 1, filled: 1, pendingAuto: 0, pendingManual: 0, target: 10 }))
-      .toEqual({ slotsNeeded: 0, currentPendingOffers: 0, maxNewOffers: 0 })
-  })
-
-  it('leaves a seat alone while the booker’s own offer waits for a reply', () => {
-    expect(offerQuota({ quantity: 1, filled: 0, pendingAuto: 0, pendingManual: 1, target: 10 }))
-      .toEqual({ slotsNeeded: 0, currentPendingOffers: 0, maxNewOffers: 0 })
-  })
-
-  it('keeps working the other seats on a spot with several', () => {
-    expect(offerQuota({ quantity: 3, filled: 1, pendingAuto: 4, pendingManual: 1, target: 10 }))
-      .toEqual({ slotsNeeded: 1, currentPendingOffers: 4, maxNewOffers: 6 })
-  })
-
-  it('never goes negative when there are more offers than the target', () => {
-    expect(offerQuota({ quantity: 1, filled: 0, pendingAuto: 12, pendingManual: 3, target: 10 }))
-      .toEqual({ slotsNeeded: 0, currentPendingOffers: 12, maxNewOffers: 0 })
-  })
-
-  it('sends nothing when the wave has not started', () => {
-    expect(offerQuota({ quantity: 1, filled: 0, pendingAuto: 0, pendingManual: 0, target: 0 }))
-      .toEqual({ slotsNeeded: 1, currentPendingOffers: 0, maxNewOffers: 0 })
+  const base = {
+    quantity: 1, filled: 0, pendingAuto: 0, pendingManual: 0, sentToday: 0,
+    settings: { offers_per_day: 2, offers_per_slot: 5 },
+  }
+  it.each([
+    ['fresh day', {}, 2],
+    ['one counted today', { sentToday: 1 }, 1],
+    ['daily allowance used', { sentToday: 2 }, 0],
+    ['prior day offers', { pendingAuto: 2 }, 2],
+    ['one open place left', { pendingAuto: 4 }, 1],
+    ['at the cap', { pendingAuto: 5 }, 0],
+    ['over the cap', { pendingAuto: 6 }, 0],
+    ['filled', { filled: 1 }, 0],
+    ['reserved manually', { pendingManual: 1 }, 0],
+    ['multiple seats share one spot cap', { quantity: 3, pendingManual: 1, pendingAuto: 3 }, 1],
+    ['multiple seats share one daily limit', { quantity: 3 }, 2],
+  ] as const)('%s', (_, overrides, expected) => {
+    expect(offerQuota({ ...base, ...overrides }).maxNewOffers).toBe(expected)
   })
 })
 

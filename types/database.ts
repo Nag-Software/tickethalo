@@ -352,6 +352,7 @@ export type ArtistUnavailableDate = {
 }
 
 export type Show = {
+  recurring?: boolean
   id: string
   title: string
   slug: string
@@ -568,6 +569,7 @@ export type BookingOffer = {
   token: string
   status: BookingOfferStatus
   source: BookingOfferSource
+  auto_sent_requirement_id: string | null
   fee_amount: number | null
   currency: string
   sent_at: string | null
@@ -1081,6 +1083,12 @@ export type SpotWithdrawal = {
 export type Database = {
   public: {
     Tables: {
+      booker_notices: {
+        Row: { show_id: string; profile_id: string; notice_key: string; dismissed: boolean; sent_at: string | null; claimed_at: string | null }
+        Insert: { show_id: string; profile_id: string; notice_key: string; dismissed?: boolean; sent_at?: string | null; claimed_at?: string | null }
+        Update: { dismissed?: boolean; sent_at?: string | null; claimed_at?: string | null }
+        Relationships: []
+      }
       profiles: {
         Row: Profile
         Insert: {
@@ -1371,6 +1379,7 @@ export type Database = {
       shows: {
         Row: Show
         Insert: {
+          recurring?: boolean
           id?: string
           title: string
           slug: string

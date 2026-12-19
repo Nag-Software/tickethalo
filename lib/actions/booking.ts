@@ -857,12 +857,7 @@ export async function sendManualBookingOffer(
       .eq('source', 'auto')
   }
 
-  // Manuelt tilbud betyr at bookeren aktivt jobber med showet — la det gå ut
-  // av draft slik at svar fra komikeren behandles av bookingflyten. Men
-  // automatikken starter ikke av seg selv: et manuelt tilbud i et utkast
-  // skal ikke sette i gang bølgene på resten av lineupen.
-  await admin.from('shows').update({ status: 'booking' }).eq('id', showId).eq('status', 'draft')
-
+  // Bare Start booking skal flytte showet ut av planlegging.
   const baseUrl = appUrl()
   await sendBookingOfferEmail({
     email: artist.email,

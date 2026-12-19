@@ -89,13 +89,12 @@ klubb som aldri har vurdert komikeren, starter på 5,0.
 
 Plassene konkurrerer om de samme komikerne, så tilbudene doseres:
 
-- **Mål per ledig sete:** `min(offers_per_slot, offers_per_day × dag)`, der
-  dag 1 er `auto_started_at`, regnet i norsk tid. Med standardverdiene: to
-  tilbud dag 1, fire dag 2, opp til ti.
-- **Hastemodus:** fra `rush_days` før lineup-fristen, og etter den, er målet
-  hele taket med en gang.
-- Motoren sender `mål − aktive tilbud fra motoren`. At det er et *mål* og
-  ikke «send så mange nå», gjør at den kan kjøre så ofte den vil.
+- Hver plass får inntil `offers_per_day` nye automatiske tilbud per norsk kalenderdag.
+  Et avslag samme dag frigjør en utsending til neste kvalifiserte komiker.
+  Ubrukt kvote overføres ikke. Flyttede tilbud teller på opprinnelig plass.
+- `offers_per_slot` er taket for åpne tilbud på plassen, inkludert manuelle.
+  Migrasjon 110 håndhever begge grensene ved samtidige kjøringer.
+- `rush_days` styrer varsling av bookeren. Fristen endrer ikke antallet tilbud.
 - **Knappest først:** plassen med færrest kandidater velger først, deretter
   lavest `lineup_position`. Plasser uten kandidater går sist.
 - Tilbudene deles ut i runder, så én plass ikke tømmer listen.
@@ -194,5 +193,5 @@ motoren, så listen ikke kan si noe annet enn det motoren gjør.
   Lineup-fristen kan overstyres per klubb på Min klubb.
   Grensene håndheves i `lib/booking-settings.ts`, både når verdiene lagres og
   når de leses.
-- **Et manuelt tilbud i et utkast starter ikke automatikken.** Showet går til
-  `booking`, men `auto_started_at` settes bare av Start booking.
+- **Et manuelt tilbud i et utkast starter ikke automatikken.** Showet blir i
+  `draft` og `auto_started_at` settes bare av Start booking.

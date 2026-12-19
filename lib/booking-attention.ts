@@ -19,7 +19,7 @@ import type { ShowStatus } from '@/types/database'
  * (lib/booking-rules.ts), så listen ikke kan si noe annet enn det motoren gjør.
  */
 
-export type AttentionLevel = 'critical' | 'warning' | 'followup'
+export type AttentionLevel = 'critical' | 'warning' | 'followup' | 'review'
 
 export type AttentionAlert = {
   /** Stabil nøkkel, så React ikke bygger raden på nytt ved hver visning. */
@@ -110,7 +110,7 @@ const DECLINE_ALARM = 3
 /** Et utkast som ikke er startet når fristen er så nær, rekker det ikke. */
 const DRAFT_ALARM_DAYS = 14
 
-const LEVEL_ORDER: Record<AttentionLevel, number> = { critical: 0, warning: 1, followup: 2 }
+const LEVEL_ORDER: Record<AttentionLevel, number> = { critical: 0, warning: 1, followup: 2, review: 3 }
 
 function spotLabel(req: AttentionRequirement): string {
   const open = req.quantity - req.filled
@@ -166,7 +166,7 @@ export function bookingAttention({ shows, settings, now = new Date() }: Attentio
     if (played) {
       if (show.unreviewedSpots > 0) {
         add(
-          'followup',
+          'review',
           'unreviewed',
           `The show has been played, and ${show.unreviewedSpots} ${show.unreviewedSpots === 1 ? 'comedian has' : 'comedians have'} not been reviewed.`,
           'Review the lineup',
@@ -212,8 +212,7 @@ export function bookingAttention({ shows, settings, now = new Date() }: Attentio
 
     // ── Motoren er ikke satt i gang ────────────────────────────────────────
     //
-    // Et manuelt tilbud tar showet ut av utkast uten å starte bølgene. Showet
-    // ser da i gang ut, mens motoren ikke rører en eneste plass.
+    // Eldre show kan stå i booking uten at bølgene er startet.
     // Bare plasser med ledige seter: en full plass trenger ingen bølge, og
     // spots åpne for søknader (migrasjon 102) kan være fylt uten å være startet.
     // En plass bookeren har sendt et tilbud på selv, er tatt hånd om.
@@ -372,7 +371,8 @@ export function bookingAttention({ shows, settings, now = new Date() }: Attentio
 }
 
 export const ATTENTION_LEVEL_LABELS: Record<AttentionLevel, string> = {
-  critical: 'Critical',
-  warning: 'Warning',
-  followup: 'Follow-up',
+  critical: 'Urgent',
+  warning: 'Action required',
+  followup: 'Needs attention',
+  review: 'For review',
 }
